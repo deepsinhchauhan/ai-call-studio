@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1080" viewBox="0 0 1000 1080" role="img" aria-labelledby="title description">
+<title id="title">AI Call Studio: proposed hybrid architecture</title>
+<desc id="description">Proposed, not implemented: an intelligent router selects Gemini 3.8 Live as the primary engine or a self-hosted local fallback using Indic Lekhan INT8 STT, a local conversational LLM and Indic Tiny TTS. Both paths feed a unified dashboard.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1 1 L8 5 L1 9" fill="none" stroke="#92a1af" stroke-width="1.5"/></marker></defs>
+<style>text{font-family:Arial,Helvetica,sans-serif;fill:#f0f4f8;text-anchor:middle}.muted{fill:#b8c3ce}.label{font-size:13px;font-weight:700;letter-spacing:1.3px}.primary{fill:#86dfc8}.planned{fill:#d1c3ee}.line{fill:none;stroke:#92a1af;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}</style>
+<rect width="1000" height="1080" rx="20" fill="#12171d"/>
+
+<text x="500" y="52" font-size="30" font-weight="700" class="">Proposed hybrid architecture</text>
+<text x="500" y="84" font-size="18" font-weight="400" class="planned">Router and automatic local failover are planned, not implemented.</text>
+<rect x="32" y="118" width="936" height="94" rx="14" fill="#1b222b" stroke="#37434f"/>
+<text x="500" y="156" font-size="23" font-weight="600" class="">Incoming / Outgoing Cellular Call</text>
+<text x="500" y="187" font-size="20" font-weight="400" class="muted">Voice SIP Agent → Asterisk → AudioSocket</text>
+<path class="line" d="M500 223 L500 241" marker-end="url(#arrow)"/>
+<rect x="32" y="254" width="936" height="102" rx="14" fill="#1b222b" stroke="#37434f"/>
+<text x="500" y="294" font-size="24" font-weight="600" class="">Intelligent AI Engine Router</text>
+<text x="500" y="327" font-size="19" font-weight="400" class="muted">Health monitoring · Automatic failover · Conversation state</text>
+<path class="line" d="M500 367 V378 M260 378 H740"/>
+<path class="line" d="M260 378 L260 394" marker-end="url(#arrow)"/>
+<path class="line" d="M740 378 L740 394" marker-end="url(#arrow)"/>
+<rect x="32" y="408" width="456" height="420" rx="14" fill="#1b222b" stroke="#557e78"/>
+<text x="260" y="442" font-size="20" font-weight="400" class="label primary">PRIMARY ENGINE</text>
+<text x="260" y="483" font-size="28" font-weight="700" class="">Gemini 3.8 Live</text>
+<text x="260" y="515" font-size="19" font-weight="400" class="muted">Native speech-to-speech</text>
+<path d="M52 540 H468" stroke="#37434f"/>
+<text x="260" y="587" font-size="21" font-weight="400" class="">Audio input</text>
+<text x="260" y="664" font-size="21" font-weight="600" class="">Gemini Live API</text>
+<text x="260" y="741" font-size="21" font-weight="400" class="">Audio output</text>
+<path class="line" d="M260 604 L260 631" marker-end="url(#arrow)"/>
+<path class="line" d="M260 681 L260 708" marker-end="url(#arrow)"/>
+<text x="260" y="797" font-size="16" font-weight="400" class="muted">Existing engine</text>
+<rect x="512" y="408" width="456" height="420" rx="14" fill="#1b222b" stroke="#37434f"/>
+<text x="740" y="442" font-size="20" font-weight="400" class="label planned">LOCAL FALLBACK</text>
+<text x="740" y="483" font-size="28" font-weight="700" class="">Self-hosted AI</text>
+<text x="740" y="515" font-size="19" font-weight="400" class="muted">No external AI API required</text>
+<path d="M532 540 H948" stroke="#37434f"/>
+<text x="740" y="587" font-size="21" font-weight="600" class="">Indic Lekhan INT8 STT</text>
+<text x="740" y="664" font-size="21" font-weight="600" class="">Local conversational LLM</text>
+<text x="740" y="741" font-size="21" font-weight="600" class="">Indic Tiny TTS</text>
+<path class="line" d="M740 604 L740 631" marker-end="url(#arrow)"/>
+<path class="line" d="M740 681 L740 708" marker-end="url(#arrow)"/>
+<text x="740" y="797" font-size="16" font-weight="400" class="muted">Proposed local inference</text>
+<path class="line" d="M260 840 V854 H740 V840 M500 854 V866"/>
+<path class="line" d="M500 866 L500 878" marker-end="url(#arrow)"/>
+<rect x="32" y="892" width="936" height="108" rx="14" fill="#1b222b" stroke="#37434f"/>
+<text x="500" y="936" font-size="27" font-weight="700" class="">Unified AI Call Studio</text>
+<text x="500" y="972" font-size="20" font-weight="400" class="muted">Transcripts · Call history · Summaries · Call controls</text>
+<text x="500" y="1040" font-size="18" font-weight="400" class="planned">Concept: automatic Gemini-to-local failover</text>
+</svg>

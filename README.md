@@ -8,6 +8,7 @@ AI Call Studio brings caller metadata, live transcripts, summaries and call cont
 
 - [Capabilities](#capabilities)
 - [Architecture](#architecture)
+- [Hybrid architecture proposal](#hybrid-architecture-proposal)
 - [Call flows](#call-flows)
 - [Quick start](#quick-start)
 - [Using the dashboard](#using-the-dashboard)
@@ -37,6 +38,15 @@ AI Call Studio brings caller metadata, live transcripts, summaries and call cont
 
 ## Architecture
 
+### Current implementation
+
+![Current AI Call Studio call path: Voice SIP Agent to Asterisk and AudioSocket, through Gemini 3.8 Live, with a unified FastAPI and MySQL dashboard.](docs/diagrams/current-architecture.svg)
+
+The current release uses the Gemini live bridge directly. Summary requests run separately after a call ends.
+
+<details>
+<summary>Technical component diagram</summary>
+
 ```mermaid
 flowchart LR
     Browser[Dashboard] -->|Authenticated HTTP| API[FastAPI]
@@ -50,9 +60,29 @@ flowchart LR
     API -->|Completed transcript| Summary[Gemini summary model]
 ```
 
+</details>
+
 The backend owns application records and per-call instructions. Asterisk owns SIP routing and channel lifecycle. The bridge converts telephone audio for the live model and delivers transcript events to the backend. A correlated session UUID connects metadata, audio and dashboard controls to the same call.
 
 The frontend is plain HTML, CSS and JavaScript. Node.js is used for tests; production serves the static files directly from FastAPI.
+
+### Hybrid architecture proposal
+
+![Proposed hybrid architecture: a shared call input feeds an intelligent router, with Gemini 3.8 Live as the primary engine and a self-hosted STT, LLM and TTS fallback, both connected to AI Call Studio. Router and automatic local failover are not implemented.](docs/diagrams/proposed-hybrid-architecture.svg)
+
+**Proposed design, not implemented.** The router, automatic engine failover and local speech pipeline below describe a future extension. The current release does not switch from Gemini to a local AI engine.
+
+| Block | Intended responsibility |
+| --- | --- |
+| Shared call input | Keep the Voice SIP Agent → Asterisk → AudioSocket entry path. |
+| Intelligent AI engine router | Monitor engine health, preserve conversation context and select an available engine. |
+| Primary engine | Use Gemini 3.8 Live for native speech-to-speech interaction. |
+| Local fallback | Explore Indic Lekhan INT8 STT → a local conversational LLM → Indic Tiny TTS for local inference without an external AI API. |
+| Unified AI Call Studio | Keep transcripts, history, summaries and controls behind a common application interface. |
+
+The local model names are proposed integration targets. Engine adapters, model/runtime compatibility, conversation recovery and summary handling during failover still require implementation and validation. The preserved legacy bridge in `fallback/` is not this self-hosted fallback.
+
+The diagrams are editable SVGs with no external assets. Regenerate them with `python scripts/render_architecture.py`.
 
 ### Call lifecycle
 
@@ -69,6 +99,9 @@ Provider failures are represented as failed or unavailable states. A successful 
 ### Incoming call
 
 The gateway supplies the call; Asterisk registers its identity before connecting the audio bridge. The same session UUID is used for metadata, transcript events and finalization.
+
+<details>
+<summary>Detailed incoming-call sequence</summary>
 
 ```mermaid
 sequenceDiagram
@@ -101,11 +134,16 @@ sequenceDiagram
     Note over API: Persist summary or mark summary generation failed
 ```
 
+</details>
+
 Audio frames and metadata take different paths. The bridge performs format conversion; the backend stores records and requests the summary. AI disclosure is prompt-driven, not a pre-provider consent gate.
 
 ### Outgoing call
 
 The dashboard submits the recipient and objective to the backend. Only the backend talks to AMI; the browser never receives AMI credentials.
+
+<details>
+<summary>Detailed outgoing-call sequence</summary>
 
 ```mermaid
 sequenceDiagram
@@ -139,6 +177,8 @@ sequenceDiagram
         API->>DB: Finalize attempt with a reason
     end
 ```
+
+</details>
 
 A queued request is not a confirmed answered call. Busy, unanswered and gateway failures remain visible as call outcomes.
 
@@ -202,6 +242,9 @@ The header reads the `android-gw` endpoint state through the existing restricted
 - **Status unavailable:** The check failed or the device state cannot be verified.
 - **Not configured:** The application has no configured AMI credentials.
 
+<details>
+<summary>Technical endpoint-status decision flow</summary>
+
 ```mermaid
 flowchart TD
     Poll["Dashboard checks every 1.5 seconds"] --> Auth["Authenticated GET /api/gateway"]
@@ -214,6 +257,8 @@ flowchart TD
     Outcome -->|Unknown state or failed check| Unknown["Status unavailable"]
     Auth -.->|Request fails or times out| Unknown
 ```
+
+</details>
 
 The indicator reflects Asterisk's view of the endpoint. Silent network-loss detection depends on SIP contact expiry and reachability settings; it is not a zero-latency cellular coverage test. The demo uses a separate **Demo endpoint** label.
 
@@ -306,6 +351,9 @@ The workflow checks for active calls and source drift, verifies checksums, creat
 
 ### Release decision flow
 
+<details>
+<summary>Detailed deployment and recovery flow</summary>
+
 ```mermaid
 flowchart TD
     Tests["Test local changes"] -->|Checks fail| Fix["Fix and rerun"]
@@ -321,6 +369,8 @@ flowchart TD
     Install -.->|Operation fails| Restore
     Migrate -.->|Operation fails| Restore
 ```
+
+</details>
 
 This flow covers source deployment. Asterisk provisioning has its own approval and configuration backup. Source restoration does not undo additive database changes or delete new call history.
 

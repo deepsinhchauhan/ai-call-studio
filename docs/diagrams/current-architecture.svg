@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="760" viewBox="0 0 1000 760" role="img" aria-labelledby="title description">
+<title id="title">AI Call Studio: current architecture</title>
+<desc id="description">Current implemented call path: Voice SIP Agent, Asterisk and AudioSocket connect to the Gemini 3.8 Live bridge. Transcript events are delivered to the FastAPI and MySQL dashboard. Summary requests are separate.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1 1 L8 5 L1 9" fill="none" stroke="#92a1af" stroke-width="1.5"/></marker></defs>
+<style>text{font-family:Arial,Helvetica,sans-serif;fill:#f0f4f8;text-anchor:middle}.muted{fill:#b8c3ce}.label{font-size:13px;font-weight:700;letter-spacing:1.3px}.primary{fill:#86dfc8}.planned{fill:#d1c3ee}.line{fill:none;stroke:#92a1af;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}</style>
+<rect width="1000" height="760" rx="20" fill="#12171d"/>
+
+<text x="500" y="52" font-size="30" font-weight="700" class="">Current call architecture</text>
+<text x="500" y="84" font-size="18" font-weight="400" class="muted">The implemented Gemini-based call path</text>
+<rect x="32" y="118" width="936" height="94" rx="14" fill="#1b222b" stroke="#37434f"/>
+<text x="500" y="156" font-size="23" font-weight="600" class="">Incoming / Outgoing Cellular Call</text>
+<text x="500" y="187" font-size="20" font-weight="400" class="muted">Voice SIP Agent → Asterisk → AudioSocket</text>
+<path class="line" d="M500 223 L500 251" marker-end="url(#arrow)"/>
+<rect x="32" y="264" width="936" height="196" rx="14" fill="#1b222b" stroke="#557e78"/>
+<text x="500" y="303" font-size="28" font-weight="700" class="">Gemini 3.8 Live</text>
+<text x="500" y="335" font-size="19" font-weight="400" class="muted">Native speech-to-speech through the audio bridge</text>
+<rect x="88" y="367" width="220" height="54" rx="8" fill="#151c24" stroke="#37434f"/>
+<text x="198" y="401" font-size="20" font-weight="500" class="">Audio input</text>
+<rect x="390" y="367" width="220" height="54" rx="8" fill="#151c24" stroke="#37434f"/>
+<text x="500" y="401" font-size="20" font-weight="500" class="">Gemini Live API</text>
+<rect x="692" y="367" width="220" height="54" rx="8" fill="#151c24" stroke="#37434f"/>
+<text x="802" y="401" font-size="20" font-weight="500" class="">Audio output</text>
+<path class="line" d="M322 394 L376 394" marker-end="url(#arrow)"/>
+<path class="line" d="M624 394 L678 394" marker-end="url(#arrow)"/>
+<path class="line" d="M500 472 L500 513" marker-end="url(#arrow)"/>
+<rect x="32" y="526" width="936" height="132" rx="14" fill="#1b222b" stroke="#37434f"/>
+<text x="500" y="569" font-size="26" font-weight="700" class="">Unified AI Call Studio</text>
+<text x="500" y="603" font-size="20" font-weight="400" class="muted">Transcripts · Call history · Summaries · Call controls</text>
+<text x="500" y="634" font-size="17" font-weight="400" class="muted">FastAPI · MySQL · Correlated bridge events</text>
+<text x="500" y="703" font-size="18" font-weight="400" class="muted">Separate summary requests: Gemini 3.8 Flash</text>
+<text x="500" y="731" font-size="16" font-weight="400" class="muted">Automatic engine routing and local failover are not implemented.</text>
+</svg>
