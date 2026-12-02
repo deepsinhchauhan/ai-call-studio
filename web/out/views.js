@@ -4,7 +4,7 @@ function uiIcon(name){const paths={menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',ba
 function statusLabel(status){return ({active:'Live',dialing:'Dialing',connecting:'Connecting',ended:'Completed',error:'Needs review'})[status]||status}
 function gatewayIndicator(){
   const state=['online','offline','not_configured','checking'].includes(gateway.state)?gateway.state:'unknown';
-  const labels={online:'Endpoint online',offline:'Endpoint offline',not_configured:'Not configured',checking:'Checking endpoint',unknown:'Status unavailable'};
+  const labels={online:'Phone connected',offline:'Phone offline',not_configured:'Not configured',checking:'Checking endpoint',unknown:'Status unavailable'};
   const descriptions={online:gateway.in_call?'The gateway is connected and in use.':'Asterisk reports the gateway connected.',offline:'Asterisk reports the gateway disconnected. Reconnect it before calling.',not_configured:'Gateway monitoring is not configured.',checking:'Checking the gateway connection.',unknown:'The gateway status could not be verified.'};
   const label=gateway.endpoint==='demo'?'Demo endpoint':labels[state];
   return `<button id="gatewayStatus" class="gateway-status ${state}" type="button" aria-label="${E(label)}. Check endpoint status" title="${E(descriptions[state])} Updates automatically when Asterisk detects a change." onclick="refreshGateway()"><span class="gateway-dot" aria-hidden="true"></span>${ic('phone')}<span>${E(label)}</span></button>`;

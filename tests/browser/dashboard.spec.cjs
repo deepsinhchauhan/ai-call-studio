@@ -43,12 +43,12 @@ async function refresh(page){await page.evaluate(()=>refresh(true))}
 
 test('endpoint badge automatically follows online and offline without changing the conversation',async({page})=>{
   const state=await setup(page,[call(A,'10:00:00')]);
-  await expect(page.locator('#gatewayStatus')).toContainText('Endpoint online');
+  await expect(page.locator('#gatewayStatus')).toContainText('Phone connected');
   state.gateway={state:'offline',connected:false,in_call:false};
-  await expect(page.locator('#gatewayStatus')).toContainText('Endpoint offline');
+  await expect(page.locator('#gatewayStatus')).toContainText('Phone offline');
   await expect(page.locator('.call-row.selected')).toHaveAttribute('onclick',`selectCall('${A}')`);
   state.gateway={state:'online',connected:true,in_call:true};
-  await expect(page.locator('#gatewayStatus')).toContainText('Endpoint online');
+  await expect(page.locator('#gatewayStatus')).toContainText('Phone connected');
   await expect(page.locator('#gatewayStatus')).toHaveAttribute('title',/connected and in use/);
 });
 
@@ -60,7 +60,7 @@ test('failed endpoint check clears stale online status and keeps unsaved setting
   await expect(page.locator('#gatewayStatus')).toContainText('Status unavailable');
   await expect(page.getByLabel('System instructions')).toHaveValue('An unsaved edit');
   state.failGateway=false;
-  await expect(page.locator('#gatewayStatus')).toContainText('Endpoint online');
+  await expect(page.locator('#gatewayStatus')).toContainText('Phone connected');
 });
 
 test('newest default, full numbers, names, filters and search retain ordering',async({page})=>{
