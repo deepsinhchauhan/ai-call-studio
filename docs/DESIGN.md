@@ -1,6 +1,6 @@
 # Interface design
 
-Call Studio uses a light framed layout, a muted teal communication palette and self-hosted IBM Plex Sans. Conversation identity and content lead; statistics provide quiet context.
+AI Call Studio uses a light framed layout, a muted teal communication palette and self-hosted IBM Plex Sans. Conversation identity and content lead; statistics provide quiet context.
 
 Screens include sign-in with password visibility, overview, searchable history, live transcript, summary/details, settings and outgoing-call instructions. Phone navigation folds into a drawer and conversation list/detail use one pane at a time. Controls support keyboard focus, tab arrows, Escape and accessible modal focus handling.
 

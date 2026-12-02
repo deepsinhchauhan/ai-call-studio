@@ -9,7 +9,7 @@
     const record=(n,minutesAgo,duration,fields)=>({id:id(n),started_at:new Date(now-minutesAgo*60000).toISOString(),ended_at:new Date(now-minutesAgo*60000+duration*1000).toISOString(),status:'ended',direction:'incoming',summary_status:'ready',control_ready:false,...fields});
     rows=[
       record(1,12,154,{contact_name:'Riya Patel',phone_number:'+12025550101',summary:'Riya confirmed tomorrow’s delivery between 10:00 and 11:00 in the morning. She will be available to receive it at reception.\n\nNext steps: send the building address and delivery reference before the visit. No payment or change of address was requested.',transcript:transcript([
-        ['agent','Hello, this is the AI assistant for Call Studio. This call will be transcribed and summarized. Is it okay to continue?'],
+        ['agent','Hello, this is the AI assistant for AI Call Studio. This call will be transcribed and summarized. Is it okay to continue?'],
         ['caller','Yes, that’s fine. I’m calling to confirm the delivery for tomorrow.'],
         ['agent','Of course. What time would work best for you?'],
         ['caller','Between ten and eleven in the morning. I’ll be at reception. Could you send me the building address and delivery reference?'],

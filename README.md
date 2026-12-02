@@ -1,49 +1,288 @@
-# Call Studio
+# AI Call Studio
 
-An AI calling workspace with a responsive dashboard, FastAPI backend, MySQL call history, Gemini Live bridge and Asterisk integration.
+A calling workspace for reviewing conversations, configuring an AI assistant and managing calls through an existing SIP gateway. Built with FastAPI, MySQL, Gemini Live and Asterisk, with a lightweight dashboard that requires no frontend build for deployment.
 
-## Features
+AI Call Studio brings caller metadata, live transcripts, summaries and call controls into one interface. The phone gateway remains a separate dependency; this repository contains the application and its integration code.
 
-- Latest calls first, with searchable history, full supplied caller numbers and contact names.
-- Live transcripts, conversation summaries and text export.
-- Outgoing calls with a purpose and per-call AI instructions.
-- Manual hangup and configurable automatic termination.
-- Asterisk endpoint connection indicator that updates automatically.
-- Accessible password visibility, responsive navigation and settings return flow.
-- Separate fictional-data demo at `/demo.html`; it cannot contact the API or place calls.
+## Contents
 
-Contact names require supplied metadata. This project does not synchronize Android contacts or include the third-party Android gateway's source. Endpoint status reflects Asterisk's device state; silent network-loss detection depends on the SIP registration/reachability configuration.
+- [Capabilities](#capabilities)
+- [Architecture](#architecture)
+- [Quick start](#quick-start)
+- [Using the dashboard](#using-the-dashboard)
+- [Configuration](#configuration)
+- [API boundaries](#api-boundaries)
+- [Testing](#testing)
+- [Deployment and rollback](#deployment-and-rollback)
+- [Repository layout](#repository-layout)
+- [Security and data handling](#security-and-data-handling)
+- [Limitations](#limitations)
+- [Troubleshooting](#troubleshooting)
 
-## Local development
+## Capabilities
 
-Use Windows, Python 3.12, Node.js, Chrome and MySQL Server 8.x binaries:
+| Area | Behavior |
+| --- | --- |
+| Call history | Newest-first ordering, automatic initial selection, search and direction filters. Manual selection survives background updates. |
+| Caller identity | Displays complete supplied phone numbers and contact names. Withheld or missing identity remains unknown. |
+| Live conversations | Caller and assistant transcripts, elapsed time and call-specific controls. |
+| Conversation review | Summary, transcript and details tabs, summary retry and text export. |
+| Outgoing calls | Recipient, objective, custom instructions, language, greeting, information to collect and expected outcome. |
+| Call termination | Dashboard hangup, assistant-requested completion, consent refusal and an Asterisk duration limit. Silence detection is optional. |
+| Gateway status | **Phone connected** / **Phone offline**, based on the fixed Asterisk endpoint. Failed checks show an unavailable state. |
+| Agent settings | Language, system instructions and greeting preview. A successful save returns to the originating view. |
+| Responsive UI | Desktop list/detail view, mobile navigation drawer and a single-pane conversation flow. |
+| Safe demo | Fictional calls and simulated controls on a separate page; no API connection or real dialing. |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser[Dashboard] -->|Authenticated HTTP| API[FastAPI]
+    API --> DB[(MySQL)]
+    API -->|Restricted AMI| PBX[Asterisk]
+    Phone[External SIP gateway] <-->|SIP / SRTP| PBX
+    PBX <-->|AudioSocket| Bridge[Python audio bridge]
+    PBX -->|Metadata AGI| API
+    Bridge -->|Internal authenticated events| API
+    Bridge <-->|Realtime audio| Live[Gemini Live]
+    API -->|Completed transcript| Summary[Gemini summary model]
+```
+
+The backend owns application records and per-call instructions. Asterisk owns SIP routing and channel lifecycle. The bridge converts telephone audio for the live model and delivers transcript events to the backend. A correlated session UUID connects metadata, audio and dashboard controls to the same call.
+
+The frontend is plain HTML, CSS and JavaScript. Node.js is used for tests; production serves the static files directly from FastAPI.
+
+### Call lifecycle
+
+1. An incoming SIP call or dashboard origination creates a correlated call session.
+2. The metadata AGI supplies available caller identity and channel information.
+3. The audio bridge loads the assistant configuration and any per-call instructions.
+4. Transcript events arrive while the conversation is active.
+5. Hangup finalizes the call, after which the backend attempts summary generation.
+
+Provider failures are represented as failed or unavailable states. A successful HTTP health check does not prove that a real cellular call, audio path or summary request will succeed.
+
+## Quick start
+
+### Prerequisites
+
+The supplied local development scripts target **Windows PowerShell**:
+
+- Python **3.12**; the current audio bridge depends on `audioop`.
+- Git and Node.js for source management and frontend tests.
+- Installed MySQL Server 8.x binaries.
+- Chrome, or another Chromium browser configured for Playwright.
+
+Linux is the runtime target for Asterisk and the production services. A real call additionally requires a working SIP gateway, reviewed Asterisk configuration and valid Gemini credentials with access to the configured models.
+
+### Start locally
 
 ```powershell
+git clone https://github.com/deepsinhchauhan/ai-call-studio.git
+cd ai-call-studio
 ./scripts/dev.ps1 -Setup
 ```
 
-This creates a separate environment and local database, then serves the dashboard at `http://127.0.0.1:8765`. Local credentials are generated in ignored `.env.local`. Production gateway access is disabled locally by default. Python 3.12 is required because the current audio bridge uses `audioop`.
+The setup creates a Windows virtual environment, installs dependencies and starts an isolated MySQL instance on `127.0.0.1:13307`. It uses an ignored local data directory and does not modify the installed MySQL Windows service.
+
+Open **http://127.0.0.1:8765**. Sign in using `ADMIN_PASSWORD` from the generated, ignored `.env.local` file. The local configuration uses separate random credentials and does not enable real gateway calls by default.
+
+For later runs:
+
+```powershell
+./scripts/dev.ps1
+```
+
+Stop the API with Ctrl+C in its terminal. Stop only the isolated local database with:
+
+```powershell
+./scripts/dev.ps1 -StopDatabase
+```
+
+### Explore the demo
+
+Open **http://127.0.0.1:8765/demo.html** or choose **Explore with sample calls** on the sign-in page. No password is needed.
+
+The demo reuses the application views with fictional conversations held in tab memory. You can explore summaries, transcripts, settings, sample live calls and outgoing-call simulations. Reset or reload restores the samples. Its page policy blocks API connections, and exported sample conversations are labeled fictional.
+
+## Using the dashboard
+
+### Overview and history
+
+The overview provides recent-call statistics and conversations. Open **Call history**, select a call, then switch between **Summary**, **Transcript** and **Details**. Search by supplied name, number or summary. On mobile, open the menu to navigate and use the conversation back control to return to the list.
+
+Historical calls cannot acquire phone numbers or contact names that were never captured. Name display uses supplied metadata or an explicitly entered outgoing recipient name; it is not Android contact synchronization.
+
+### Phone connection status
+
+The header reads the `android-gw` endpoint state through the existing restricted AMI connection. It refreshes approximately every **1.5 seconds** while signed in, independently of conversation polling and unsaved settings.
+
+- **Phone connected:** Asterisk reports a connected endpoint, including one currently in use.
+- **Phone offline:** Asterisk reports the endpoint unavailable.
+- **Status unavailable:** The check failed or the device state cannot be verified.
+- **Not configured:** The application has no configured AMI credentials.
+
+The indicator reflects Asterisk's view of the endpoint. Silent network-loss detection depends on SIP contact expiry and reachability settings; it is not a zero-latency cellular coverage test. The demo uses a separate **Demo endpoint** label.
+
+### Start and end a call
+
+When origination is configured, choose **New Call**, enter the recipient and objective, and add the context the assistant needs. Per-call instructions apply to that session. They do not provide live private coaching or human takeover.
+
+The supplied outgoing route expects a ten-digit domestic destination. The default normalization country code is `91`; review both normalization and dialplan behavior before adapting this to another numbering plan.
+
+Use **End call** for an eligible active or dialing session. Hangup targets the correlated call, not unrelated Asterisk channels. The assistant's completion flow attempts one farewell and drains queued audio before termination. The supplied dialplan retains a five-minute fallback limit.
+
+## Configuration
+
+Use `.env.example` as a reference. Local development uses generated `.env.local`; production uses its own environment and protected integration files. Never replace an existing production environment with the example or local development credentials.
+
+| Setting | Purpose |
+| --- | --- |
+| `ADMIN_PASSWORD` | Dashboard/API Bearer credential, held in browser memory after sign-in. |
+| `ENGINE_TOKEN` | Separate credential for bridge and metadata events. |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | MySQL connection settings. |
+| `GEMINI_API_KEY` | Provider credential used on the server. |
+| `SUMMARY_MODEL` | Summary model; defaults to `gemini-3.8-flash`. |
+| `DEFAULT_COUNTRY_CODE` | Conservative phone-number normalization; defaults to `91`. |
+| `AMI_USERNAME`, `AMI_PASSWORD`, `AMI_PORT` | Restricted local Asterisk management connection. |
+| `SILENCE_WARNING_SECONDS`, `SILENCE_HANGUP_SECONDS` | Optional silence warning/termination thresholds; disabled by default. |
+| `SILENCE_RMS_THRESHOLD` | Audio threshold used by optional silence detection. |
+| `CALL_STUDIO_ENV_FILE` | Selects an alternate environment file, including local development. |
+
+The live bridge currently selects `gemini-3.8-live` in `live_gemini_studio.py`. Provider availability and quota must be verified in your own environment. A model change should be reviewed alongside its audio, transcription and tool-calling behavior.
+
+## API boundaries
+
+The dashboard calls `/api/*` with its dashboard Bearer credential. Bridge and AGI operations use `/internal/*` with the separate engine credential. Internal operations are intended for loopback-only access.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/settings`, `PUT /api/settings` | Read and update assistant configuration. |
+| `GET /api/calls` | Recent call history. |
+| `GET /api/calls/{id}` | A call and its ordered transcript. |
+| `POST /api/calls` | Request an outgoing call. |
+| `POST /api/calls/{id}/hangup` | Request call-specific termination. |
+| `POST /api/calls/{id}/summarize` | Retry summary generation. |
+| `DELETE /api/calls/{id}` | Delete the application's call record and associated transcript. |
+| `GET /api/capabilities` | Available dashboard controls. |
+| `GET /api/gateway` | Sanitized endpoint connection state. |
+
+No database credentials, gateway contact addresses or AMI secrets are returned by the gateway-status endpoint. Review the request models in `backend/app.py` for payload constraints.
+
+## Testing
 
 ```powershell
 ./scripts/test.ps1
-./scripts/deploy.ps1 -Mode Plan
 ```
 
-Tests cover the backend, isolated MySQL migration, call control, state ordering and browser interactions across phone, tablet and desktop widths. No real calls are placed by the automated suite.
+The complete script runs:
 
-## Deployment
+- Python API, identity normalization, bridge, AGI/AMI and deployment tests.
+- Real MySQL lifecycle/migration checks against disposable databases on the isolated local instance.
+- JavaScript ordering, selection and transcript-scroll tests.
+- Chrome browser checks for navigation, forms, authentication, status transitions and responsive layouts from 320 to 1920 pixels.
 
-See [deployment instructions](docs/DEPLOYMENT.md). Supply your own ignored `deploy.local.json`; the public repository contains only an example. Deployment requires a reviewed baseline, an explicit release, backups, idle-call checks and health verification. The legacy `setup.sh` and `patch_bridge.py` are retained for reference; do not rerun them over a working installation.
+Individual frontend checks:
 
-## Privacy
+```powershell
+npm test
+npm run test:browser
+```
 
-Never commit environment files, private keys, credentials, call records, transcripts, recordings, exports, database dumps, backups or operational reports. This public repository starts with a sanitized snapshot; private local development history was not published. Demo conversations and test fixtures are fictional. The browser holds its dashboard credential in memory, and the API and internal bridge use separate credentials.
+Set `CALL_STUDIO_BROWSER` to another installed Chromium executable when necessary. Test data and credentials are fictional. Automated tests mock telephony and provider operations; they do not originate real calls. See [validation notes](docs/VALIDATION.md).
 
-AI transcripts and summaries can be incomplete. Obtain caller consent and set appropriate retention practices. The current disclosure prompt is not a technical consent gate: audio may reach the provider before spoken consent. Transcript retries are in memory, and no audio recordings are stored by this app.
+## Deployment and rollback
 
-- [Development](docs/DEVELOPMENT.md)
-- [Deployment](docs/DEPLOYMENT.md)
+The deployment workflow updates an **existing configured Linux installation**. It is not a complete fresh-VPS provisioner. Review service names, directories, listener ports, database access and the SIP gateway before using it.
+
+1. Copy `deploy.example.json` to ignored `deploy.local.json` and fill in your own deployment target and saved PuTTY session.
+2. Record the reviewed production source baseline in ignored `.artifacts/deployed-baseline.json`. The public baseline contains no private deployment fingerprint.
+3. Prepare a release locally:
+
+   ```powershell
+   ./scripts/deploy.ps1 -Mode Plan
+   ```
+
+4. Review the exact archive and manifest. After obtaining deployment approval, publish that release:
+
+   ```powershell
+   ./scripts/deploy.ps1 -Mode Deploy -ReleaseId <approved-release-id>
+   ```
+
+The workflow checks for active calls and source drift, verifies checksums, creates protected source/database backups, applies additive migrations, starts the services and verifies authentication, assets and public HTTPS. It excludes credentials, virtual environments and database files. Migration uses existing local administrator socket authentication; runtime database privileges are not expanded.
+
+The one-time Asterisk integration is a **separate approved operation**:
+
+```powershell
+./scripts/deploy.ps1 -Mode ConfigureTelephony
+```
+
+Source rollback:
+
+```powershell
+./scripts/deploy.ps1 -Mode Rollback -ReleaseId <deployed-release-id>
+```
+
+Source rollback preserves database history and does not undo additive schema changes or independently applied Asterisk configuration. Review the telephony backup before reverting to code that predates correlated call IDs.
+
+Do not rerun the legacy `setup.sh` or `patch_bridge.py` over a working installation. See the [deployment guide](docs/DEPLOYMENT.md) for prerequisites, backup scope and acceptance checks.
+
+## Repository layout
+
+```text
+backend/                  FastAPI, database migration, identity and AMI operations
+web/out/                  Static dashboard, demo, shared state and self-hosted fonts
+asterisk/                 Metadata AGI and reviewed configuration templates
+live_gemini_studio.py      AudioSocket-to-Gemini Live bridge
+bridge_hooks.py           Transcript/event delivery and call finalization
+bridge_control.py         Silence tracking and bounded audio-drain termination
+scripts/                  Local development, validation, packaging and deployment
+tests/                   Python, JavaScript and browser checks
+docs/                     Development, design, validation and deployment guides
+fallback/                 Preserved legacy voice bridge; not run alongside the main bridge
+.env.example              Placeholder configuration; no real credentials
+deploy.example.json       Placeholder deployment target
+```
+
+## Security and data handling
+
+- Keep environment files, private keys, database dumps, call exports, recordings, backups and operational reports outside version control.
+- Keep API, AudioSocket, database and AMI listeners restricted appropriately. Expose the dashboard only through a reviewed authenticated HTTPS deployment.
+- Keep dashboard and engine credentials separate; never use the Gemini key as the dashboard password.
+- The frontend holds its credential in memory, not persistent browser storage. This is shared-password authentication, not a multi-user identity or role system.
+- Call records, transcripts, summaries and instructions are stored in MySQL. The application does not store audio recordings.
+- Deleting a record does not remove previous exports, protected backups or data retained by an external provider.
+- The public repository was published from a sanitized snapshot. Private local history, real deployment targets, credentials and operational reports were excluded.
+
+Obtain appropriate caller consent. The assistant is instructed to disclose AI transcription and ask permission, but this is **not an enforced pre-provider consent gate**: audio may reach the provider before spoken consent. Review retention and access policies for your intended use.
+
+## Limitations
+
+- The current bridge supports one active call at a time.
+- Caller identity depends on metadata supplied by the gateway and Asterisk; missing historical identity cannot be reconstructed.
+- Android contact lookup, human takeover and mid-call private coaching are not implemented.
+- Transcript retries use in-memory queues rather than a durable event spool. Interruptions can lose pending events.
+- Startup recovery can mark interrupted sessions or summaries as failed. Avoid service restarts during calls.
+- Provider capacity, billing, model access and network failures can prevent a conversation or summary from completing.
+- End-to-end cellular behavior requires a consenting real-call acceptance test; passing mocks and HTTP checks is insufficient.
+
+## Troubleshooting
+
+| Symptom | Checks |
+| --- | --- |
+| Empty local history | Local development uses a separate database. Existing server conversations are not copied locally. |
+| Phone offline | Check the configured Asterisk endpoint, SIP contact/transport and gateway connectivity. The indicator does not establish a connection itself. |
+| Status unavailable | Check AMI credentials, loopback connectivity and backend availability. Failed checks intentionally clear stale online status. |
+| New Call is absent | Origination is not configured. Review capabilities and the approved AMI/dialplan setup. |
+| Summary fails | Check model access, quota and provider errors. Retry after temporary capacity failures; do not fabricate a summary. |
+| Deployment refuses source drift | Compare the remote source with the reviewed baseline before preparing a replacement. Do not disable the guard. |
+| Local startup fails | Confirm Python 3.12, installed MySQL binaries and availability of the isolated local ports. |
+
+## Further documentation
+
+- [Local development](docs/DEVELOPMENT.md)
+- [Deployment and rollback](docs/DEPLOYMENT.md)
 - [Validation](docs/VALIDATION.md)
-- [UI design](docs/DESIGN.md)
-
-The self-hosted IBM Plex Sans font includes its OFL license in `web/out/fonts/OFL.txt`.
+- [Interface design](docs/DESIGN.md)
+- [Self-hosted font license](web/out/fonts/OFL.txt)
