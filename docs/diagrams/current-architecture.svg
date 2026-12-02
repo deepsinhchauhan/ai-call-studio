@@ -28,5 +28,5 @@
 <text x="500" y="603" font-size="20" font-weight="400" class="muted">Transcripts · Call history · Summaries · Call controls</text>
 <text x="500" y="634" font-size="17" font-weight="400" class="muted">FastAPI · MySQL · Correlated bridge events</text>
 <text x="500" y="703" font-size="18" font-weight="400" class="muted">Separate summary requests: Gemini 3.8 Flash</text>
-<text x="500" y="731" font-size="16" font-weight="400" class="muted">Automatic engine routing and local failover are not implemented.</text>
+<text x="500" y="731" font-size="16" font-weight="400" class="muted">Engine routing and local failover: work in progress.</text>
 </svg>

@@ -8,7 +8,7 @@ AI Call Studio brings caller metadata, live transcripts, summaries and call cont
 
 - [Capabilities](#capabilities)
 - [Architecture](#architecture)
-- [Hybrid architecture proposal](#hybrid-architecture-proposal)
+- [Hybrid architecture: work in progress](#hybrid-architecture-work-in-progress)
 - [Call flows](#call-flows)
 - [Quick start](#quick-start)
 - [Using the dashboard](#using-the-dashboard)
@@ -66,11 +66,11 @@ The backend owns application records and per-call instructions. Asterisk owns SI
 
 The frontend is plain HTML, CSS and JavaScript. Node.js is used for tests; production serves the static files directly from FastAPI.
 
-### Hybrid architecture proposal
+### Hybrid architecture: work in progress
 
-![Proposed hybrid architecture: a shared call input feeds an intelligent router, with Gemini 3.8 Live as the primary engine and a self-hosted STT, LLM and TTS fallback, both connected to AI Call Studio. Router and automatic local failover are not implemented.](docs/diagrams/proposed-hybrid-architecture.svg)
+![Hybrid architecture work in progress: a shared call input feeds an intelligent router, with Gemini 3.8 Live as the primary engine and a self-hosted STT, LLM and TTS fallback, both connected to AI Call Studio. Engine routing and automatic local failover are work in progress and not yet available in the current release.](docs/diagrams/hybrid-architecture.svg)
 
-**Proposed design, not implemented.** The router, automatic engine failover and local speech pipeline below describe a future extension. The current release does not switch from Gemini to a local AI engine.
+**Work in progress.** Currently working on engine routing, automatic failover and the local STT → LLM → TTS pipeline. These features are not yet available in the current release; calls currently use the Gemini live bridge.
 
 | Block | Intended responsibility |
 | --- | --- |
@@ -80,7 +80,7 @@ The frontend is plain HTML, CSS and JavaScript. Node.js is used for tests; produ
 | Local fallback | Explore Indic Lekhan INT8 STT → a local conversational LLM → Indic Tiny TTS for local inference without an external AI API. |
 | Unified AI Call Studio | Keep transcripts, history, summaries and controls behind a common application interface. |
 
-The local model names are proposed integration targets. Engine adapters, model/runtime compatibility, conversation recovery and summary handling during failover still require implementation and validation. The preserved legacy bridge in `fallback/` is not this self-hosted fallback.
+The local model names identify the integration targets for this work. Engine adapters, model/runtime compatibility, conversation recovery and summary handling during failover still require implementation and validation. The preserved legacy bridge in `fallback/` is not this self-hosted fallback.
 
 The diagrams are editable SVGs with no external assets. Regenerate them with `python scripts/render_architecture.py`.
 

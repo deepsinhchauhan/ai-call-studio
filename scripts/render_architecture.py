@@ -59,14 +59,14 @@ def current():
     text(parts, 500, 603, 'Transcripts · Call history · Summaries · Call controls', 20, css='muted')
     text(parts, 500, 634, 'FastAPI · MySQL · Correlated bridge events', 17, css='muted')
     text(parts, 500, 703, 'Separate summary requests: Gemini 3.8 Flash', 18, css='muted')
-    text(parts, 500, 731, 'Automatic engine routing and local failover are not implemented.', 16, css='muted')
+    text(parts, 500, 731, 'Engine routing and local failover: work in progress.', 16, css='muted')
     write('current-architecture.svg', parts)
 
 
-def proposed():
-    parts = canvas('AI Call Studio: proposed hybrid architecture', 'Proposed, not implemented: an intelligent router selects Gemini 3.8 Live as the primary engine or a self-hosted local fallback using Indic Lekhan INT8 STT, a local conversational LLM and Indic Tiny TTS. Both paths feed a unified dashboard.', 1080)
-    text(parts, 500, 52, 'Proposed hybrid architecture', 30, 700)
-    text(parts, 500, 84, 'Router and automatic local failover are planned, not implemented.', 18, css='planned')
+def hybrid():
+    parts = canvas('AI Call Studio: hybrid architecture work in progress', 'Work in progress, not yet available in the current release: an intelligent router would select Gemini 3.8 Live as the primary engine or a self-hosted local fallback using Indic Lekhan INT8 STT, a local conversational LLM and Indic Tiny TTS. Both paths feed a unified dashboard.', 1080)
+    text(parts, 500, 52, 'Hybrid architecture — work in progress', 30, 700)
+    text(parts, 500, 84, 'Currently working on engine routing and local failover.', 18, css='planned')
     panel(parts, 32, 118, 936, 94)
     text(parts, 500, 156, 'Incoming / Outgoing Cellular Call', 23, 600)
     text(parts, 500, 187, 'Voice SIP Agent → Asterisk → AudioSocket', 20, css='muted')
@@ -79,7 +79,7 @@ def proposed():
     arrow(parts, 740, 378, 740, 394)
     for x, middle, label, title, subtitle, steps, footer in [
         (32, 260, 'PRIMARY ENGINE', 'Gemini 3.8 Live', 'Native speech-to-speech', ['Audio input', 'Gemini Live API', 'Audio output'], 'Existing engine'),
-        (512, 740, 'LOCAL FALLBACK', 'Self-hosted AI', 'No external AI API required', ['Indic Lekhan INT8 STT', 'Local conversational LLM', 'Indic Tiny TTS'], 'Proposed local inference'),
+        (512, 740, 'LOCAL FALLBACK', 'Self-hosted AI', 'No external AI API required', ['Indic Lekhan INT8 STT', 'Local conversational LLM', 'Indic Tiny TTS'], 'Local inference · work in progress'),
     ]:
         panel(parts, x, 408, 456, 420, accent=x == 32)
         text(parts, middle, 442, label, css='label primary' if x == 32 else 'label planned')
@@ -96,11 +96,11 @@ def proposed():
     panel(parts, 32, 892, 936, 108)
     text(parts, 500, 936, 'Unified AI Call Studio', 27, 700)
     text(parts, 500, 972, 'Transcripts · Call history · Summaries · Call controls', 20, css='muted')
-    text(parts, 500, 1040, 'Concept: automatic Gemini-to-local failover', 18, css='planned')
-    write('proposed-hybrid-architecture.svg', parts)
+    text(parts, 500, 1040, 'Not yet available in the current release.', 18, css='planned')
+    write('hybrid-architecture.svg', parts)
 
 
 if __name__ == '__main__':
     current()
-    proposed()
-    print('Generated current and proposed architecture SVGs.')
+    hybrid()
+    print('Generated current and work-in-progress architecture SVGs.')
