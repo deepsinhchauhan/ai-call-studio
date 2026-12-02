@@ -1,0 +1,8 @@
+{
+  "host": "example.invalid",
+  "ssh_user": "deploy",
+  "putty_session": "Call Studio",
+  "putty_directory": "C:/Tools/PuTTY",
+  "remote_root": "/srv/call-studio",
+  "public_url": "https://studio.example.com/"
+}

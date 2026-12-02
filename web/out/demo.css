@@ -1,0 +1,11 @@
+/* Only loaded by demo.html. The application itself uses styles.css. */
+.demo-banner{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px 16px;margin-bottom:26px;border:1px solid #c8d9dc;border-radius:8px;background:#f0f6f6}
+.demo-banner b{display:block;font-size:14px;color:#294f55}
+.demo-banner p{font-size:12px;color:#49666b;margin-top:3px;line-height:1.6}
+.demo-actions{display:flex;flex-wrap:wrap;align-items:center;gap:14px;flex:none}
+.demo-actions button,.demo-actions a{font-size:12px}
+.demo-actions .text-button{color:#355d65}
+.demo-modal-note{padding:12px 14px;margin-bottom:20px;border:1px solid #c8d9dc;border-radius:6px;background:#f0f6f6;font-size:13px;color:#355d65}
+.modal-body input,.modal-body textarea,.modal-body select{scroll-margin-block:12px}
+@media(max-width:1100px){.demo-banner{align-items:flex-start;flex-direction:column;gap:8px}.demo-actions{gap:16px}}
+@media(max-width:760px){.demo-banner{padding:14px;margin-bottom:22px}.demo-actions{gap:14px;flex-wrap:wrap}.demo-actions .text-button{min-height:44px}.demo-actions .secondary{min-height:44px}.demo-banner p{font-size:13px}}

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#edf2f2">
+  <meta name="robots" content="noindex">
+  <!-- Demo interactions cannot contact an API, even if an adapter path is missed. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Call Studio — Interactive demo</title>
+  <link rel="preload" href="/fonts/ibm-plex-sans-400.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/demo.css">
+</head>
+<body>
+  <div id="app"></div>
+  <div id="overlay" aria-live="polite"></div>
+  <script src="/call-state.js"></script>
+  <script src="/views.js"></script>
+  <script src="/app.js"></script>
+  <script src="/demo.js"></script>
+</body>
+</html>

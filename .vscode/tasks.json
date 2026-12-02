@@ -1,0 +1,12 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {"label":"Call Studio: Local setup and preview","type":"shell","command":"powershell","args":["-NoProfile","-ExecutionPolicy","Bypass","-File","scripts/dev.ps1","-Setup"],"problemMatcher":[]},
+    {"label":"Call Studio: Test","type":"shell","command":"powershell","args":["-NoProfile","-ExecutionPolicy","Bypass","-File","scripts/test.ps1"],"problemMatcher":[]},
+    {"label":"Call Studio: Deployment plan (no production changes)","type":"shell","command":"powershell","args":["-NoProfile","-ExecutionPolicy","Bypass","-File","scripts/deploy.ps1","-Mode","Plan"],"problemMatcher":[]},
+    {"label":"Call Studio: Deploy approved source release","type":"shell","command":"powershell","args":["-NoProfile","-ExecutionPolicy","Bypass","-File","scripts/deploy.ps1","-Mode","Deploy","-ReleaseId","${input:callStudioReleaseId}"],"problemMatcher":[]}
+  ],
+  "inputs":[
+    {"id":"callStudioReleaseId","type":"promptString","description":"Enter the tested and approved release ID printed by Deployment plan"}
+  ]
+}

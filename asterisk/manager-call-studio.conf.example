@@ -1,0 +1,10 @@
+; REVIEW ONLY. Merge into the existing loopback-only AMI configuration.
+; Never change an existing user's permissions or expose AMI publicly.
+[callstudio]
+secret=REPLACE_WITH_SEPARATE_RANDOM_AMI_PASSWORD
+deny=0.0.0.0/0.0.0.0
+permit=127.0.0.1/255.255.255.255
+read=call
+write=originate,call
+; AMI permission classes are coarse. The app restricts contexts and exact call IDs.
+; This account has no Command, system, config, or dialplan write permission.

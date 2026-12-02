@@ -1,0 +1,30 @@
+; REVIEW ONLY. Replace the corresponding Call Studio contexts after approval.
+; Do not include alongside duplicate contexts. Preserve other projects' dialplans.
+[vsa-header]
+exten => s,1,Set(PJSIP_HEADER(add,X-VSA-Dial)=${ARG1})
+ same => n,Return()
+
+[android-inbound]
+exten => android-gw,1,AGI(/usr/local/lib/call-studio/metadata_agi.py,incoming,start)
+ same => n,GotoIf($["${STUDIO_METADATA_OK}" != "1"]?done)
+ same => n,Answer()
+ same => n,Wait(0.5)
+ same => n,Set(TIMEOUT(absolute)=300)
+ same => n,AudioSocket(${STUDIO_SESSION},127.0.0.1:9019)
+ same => n(done),Hangup()
+exten => h,1,AGI(/usr/local/lib/call-studio/metadata_agi.py,incoming,ended)
+
+[vsa-ai-dial]
+exten => _XXXXXXXXXX,1,Dial(PJSIP/android-gw,30,b(vsa-header^s^1(${EXTEN}))S(300))
+ same => n,Hangup()
+exten => h,1,AGI(/usr/local/lib/call-studio/metadata_agi.py,outgoing,ended)
+
+[vsa-ai-session]
+exten => s,1,AGI(/usr/local/lib/call-studio/metadata_agi.py,outgoing,start)
+ same => n,GotoIf($["${STUDIO_METADATA_OK}" != "1"]?done)
+ same => n,Answer()
+ same => n,Wait(0.5)
+ same => n,Set(TIMEOUT(absolute)=300)
+ same => n,AudioSocket(${STUDIO_SESSION},127.0.0.1:9019)
+ same => n(done),Hangup()
+exten => h,1,AGI(/usr/local/lib/call-studio/metadata_agi.py,outgoing,ended)
