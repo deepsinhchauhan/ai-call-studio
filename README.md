@@ -8,6 +8,7 @@ AI Call Studio brings caller metadata, live transcripts, summaries and call cont
 
 - [Capabilities](#capabilities)
 - [Architecture](#architecture)
+- [Call flows](#call-flows)
 - [Quick start](#quick-start)
 - [Using the dashboard](#using-the-dashboard)
 - [Configuration](#configuration)
@@ -62,6 +63,84 @@ The frontend is plain HTML, CSS and JavaScript. Node.js is used for tests; produ
 5. Hangup finalizes the call, after which the backend attempts summary generation.
 
 Provider failures are represented as failed or unavailable states. A successful HTTP health check does not prove that a real cellular call, audio path or summary request will succeed.
+
+## Call flows
+
+### Incoming call
+
+The gateway supplies the call; Asterisk registers its identity before connecting the audio bridge. The same session UUID is used for metadata, transcript events and finalization.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Phone as Phone SIP gateway
+    participant PBX as Asterisk and metadata AGI
+    participant API as FastAPI
+    participant Bridge as Audio bridge
+    participant AI as Gemini APIs
+
+    Phone->>PBX: Incoming SIP call with available caller identity
+    PBX->>API: Register metadata and correlated session UUID
+    API-->>PBX: Accept metadata registration
+    PBX->>Bridge: Open AudioSocket with session UUID
+    Bridge->>API: Start session and load saved instructions
+    API-->>Bridge: Greeting, language and assistant instructions
+    loop While the call is active
+        Phone->>PBX: Caller audio
+        PBX->>Bridge: Telephone audio frames
+        Bridge->>AI: Resampled realtime audio
+        AI-->>Bridge: Assistant audio and transcription
+        Bridge-->>PBX: Telephone audio frames
+        PBX-->>Phone: Assistant audio
+        Bridge->>API: Ordered transcript events
+    end
+    Note over Phone,Bridge: Caller hangup or the termination flow ends the session
+    Bridge->>API: Finalize call and flush pending transcript events
+    API->>AI: Request a summary of the completed transcript
+    AI-->>API: Summary result or provider error
+    Note over API: Persist summary or mark summary generation failed
+```
+
+Audio frames and metadata take different paths. The bridge performs format conversion; the backend stores records and requests the summary. AI disclosure is prompt-driven, not a pre-provider consent gate.
+
+### Outgoing call
+
+The dashboard submits the recipient and objective to the backend. Only the backend talks to AMI; the browser never receives AMI credentials.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant UI as Dashboard
+    participant API as FastAPI
+    participant DB as MySQL
+    participant PBX as Asterisk
+    participant Phone as Phone SIP gateway
+    participant Bridge as Audio bridge
+
+    UI->>API: Submit recipient, objective and custom instructions
+    API->>API: Authenticate and validate destination
+    API->>DB: Reserve call and store per-call instructions
+    Note over API,DB: Reject overlapping call attempts
+    API->>PBX: AMI Originate with correlated session UUID
+    API-->>UI: Return requested call ID
+    PBX->>Phone: SIP call using X-VSA-Dial
+    alt Gateway answers
+        PBX->>API: Register channel metadata through AGI
+        PBX->>Bridge: Open AudioSocket with the same UUID
+        Bridge->>API: Load this session's instructions
+        API-->>Bridge: Per-call objective and assistant configuration
+        Note over Phone,Bridge: Realtime conversation<br/>uses the shared media flow
+        loop Dashboard polling
+            UI->>API: Read call state and transcript
+            API-->>UI: Updated conversation
+        end
+    else Busy, unanswered or unavailable
+        PBX->>API: Report attempt completion through AGI
+        API->>DB: Finalize attempt with a reason
+    end
+```
+
+A queued request is not a confirmed answered call. Busy, unanswered and gateway failures remain visible as call outcomes.
 
 ## Quick start
 
@@ -122,6 +201,19 @@ The header reads the `android-gw` endpoint state through the existing restricted
 - **Phone offline:** Asterisk reports the endpoint unavailable.
 - **Status unavailable:** The check failed or the device state cannot be verified.
 - **Not configured:** The application has no configured AMI credentials.
+
+```mermaid
+flowchart TD
+    Poll["Dashboard checks every 1.5 seconds"] --> Auth["Authenticated GET /api/gateway"]
+    Auth --> Configured{"AMI configured?"}
+    Configured -->|No| NotConfigured["Not configured"]
+    Configured -->|Yes| ReadState["Read fixed gateway DEVICE_STATE"]
+    ReadState --> Outcome{"Asterisk result"}
+    Outcome -->|Connected or in use| Connected["Phone connected"]
+    Outcome -->|UNAVAILABLE| Offline["Phone offline"]
+    Outcome -->|Unknown state or failed check| Unknown["Status unavailable"]
+    Auth -.->|Request fails or times out| Unknown
+```
 
 The indicator reflects Asterisk's view of the endpoint. Silent network-loss detection depends on SIP contact expiry and reachability settings; it is not a zero-latency cellular coverage test. The demo uses a separate **Demo endpoint** label.
 
@@ -211,6 +303,26 @@ The deployment workflow updates an **existing configured Linux installation**. I
    ```
 
 The workflow checks for active calls and source drift, verifies checksums, creates protected source/database backups, applies additive migrations, starts the services and verifies authentication, assets and public HTTPS. It excludes credentials, virtual environments and database files. Migration uses existing local administrator socket authentication; runtime database privileges are not expanded.
+
+### Release decision flow
+
+```mermaid
+flowchart TD
+    Tests["Test local changes"] -->|Checks fail| Fix["Fix and rerun"]
+    Fix --> Tests
+    Tests -->|Checks pass| Release["Build checksum-verified ZIP<br/>and obtain release approval"]
+    Release --> Guard{"Source baseline matches<br/>and no active calls?"}
+    Guard -->|No| Stop["Refuse deployment<br/>before service changes"]
+    Guard -->|Yes| Install["Back up source<br/>then stop services and install"]
+    Install --> Migrate["Back up database<br/>and apply additive migration"]
+    Migrate --> Check["Start API and bridge<br/>and run health checks"]
+    Check -->|Checks pass| Record["Record deployed source baseline"]
+    Check -->|Checks fail| Restore["Restore source<br/>and restart services"]
+    Install -.->|Operation fails| Restore
+    Migrate -.->|Operation fails| Restore
+```
+
+This flow covers source deployment. Asterisk provisioning has its own approval and configuration backup. Source restoration does not undo additive database changes or delete new call history.
 
 The one-time Asterisk integration is a **separate approved operation**:
 
