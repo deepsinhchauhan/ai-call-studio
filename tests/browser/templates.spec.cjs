@@ -59,6 +59,40 @@ test('saved defaults let an HR call start with only a new phone number',async({p
   expect(errors).toEqual([]);
 });
 
+test('empty template copy is shown once and switches to the list after creation and back after deletion',async({page})=>{
+  await setup(page,[]);await page.getByRole('button',{name:'New Call',exact:true}).click();
+  const picker=page.locator('.call-template-picker');
+  await expect(picker.getByRole('heading')).toHaveText('No call templates yet');
+  await expect(picker.getByText('Use the + button to add your first set of instructions.',{exact:true})).toHaveCount(1);
+  await expect(picker).not.toContainText('Select the approach for this conversation');
+  await expect(page.locator('#callTemplateChoices')).toBeHidden();
+  await expect(page.getByRole('button',{name:'Start call',exact:true})).toBeDisabled();
+  await fs.mkdir('.artifacts/templates',{recursive:true});
+  await page.screenshot({path:'.artifacts/templates/empty-template-1440.png'});
+  await page.setViewportSize({width:390,height:844});await page.screenshot({path:'.artifacts/templates/empty-template-390.png'});
+  await page.getByRole('button',{name:'Add call template',exact:true}).click();
+  await page.getByLabel('Template name',{exact:true}).fill('Interview');await page.getByLabel('Purpose of the call').fill('Confirm availability');
+  await page.getByRole('button',{name:'Save template',exact:true}).click();
+  await expect(picker.getByRole('heading')).toHaveText('Call templates');
+  await expect(page.locator('#callTemplatesHelp')).toBeHidden();
+  await expect(page.getByRole('radio',{name:'Interview',exact:true})).toBeChecked();
+  await expect(page.getByRole('button',{name:'Start call',exact:true})).toBeEnabled();
+  await page.getByRole('button',{name:'Edit Interview',exact:true}).click();await confirmDelete(page);
+  await expect(picker.getByRole('heading')).toHaveText('No call templates yet');
+  await expect(page.getByRole('button',{name:'Start call',exact:true})).toBeDisabled();
+});
+
+test('a failed template load shows a retry rather than an empty-library message',async({page})=>{
+  const {state}=await setup(page,[]);state.failLoad=true;
+  await page.getByRole('button',{name:'New Call',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Retry loading templates',exact:true})).toBeVisible();
+  await expect(page.locator('#callTemplatesTitle')).toHaveText('Call templates');
+  await expect(page.locator('#callTemplatesHelp')).toBeHidden();
+  await expect(page.getByRole('dialog')).not.toContainText('No call templates yet');
+  state.failLoad=false;await page.getByRole('button',{name:'Retry loading templates',exact:true}).click();
+  await expect(page.locator('#callTemplatesTitle')).toHaveText('No call templates yet');
+});
+
 test('mouse selection has no inner outline and keyboard focus frames the whole template row',async({page})=>{
   await page.setViewportSize({width:900,height:780});await setup(page);
   await page.getByRole('button',{name:'New Call',exact:true}).click();

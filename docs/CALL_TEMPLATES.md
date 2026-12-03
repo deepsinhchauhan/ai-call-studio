@@ -77,3 +77,10 @@ The browser-native template confirmation popup has been replaced by a styled in-
 Final regression verification: 39 template/demo browser checks passed, followed by 40 dashboard/AI-settings checks, for 79 distinct successful cases. The four new focused regressions also passed after the three data bugs were reproduced. Source syntax, whitespace, UTF-8 and design lint passed; the only source lint warning is the existing floating toast shadow. Screenshots of pointer selection, keyboard focus and the confirmation at desktop, tablet and phone sizes were opened and reviewed. Visual reports and screenshots remain under ignored `.artifacts/templates`. Backend behavior and database schema did not change in this revision.
 
 The final custom-confirmation Chrome inspector passed with 0 failures and 0 warnings at 1440, 768 and 390px. Only covered-text is allowed for the intentionally covered, inactive editor behind the modal. The final screenshots were opened at all three widths.
+
+
+## Conditional call-picker copy
+
+When no templates are available, the picker heading is No call templates yet and the only supporting copy is Use the + button to add your first set of instructions. The + New template action stays beside it; no duplicate empty block or generic selection subtitle is shown. Once a template exists, the Call templates heading and named choices appear. Deleting the last template returns to the empty state. Start call remains disabled until a template is selected. Loading failures retain a separate retry message rather than claiming that the library is empty.
+
+All 25 template browser checks passed, including empty/populated transitions, required selection, error recovery and responsive layouts from 320 to 1920px. Desktop and phone screenshots of the empty state were reviewed.
