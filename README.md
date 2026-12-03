@@ -4,7 +4,7 @@ A calling workspace for reviewing conversations, configuring an AI assistant and
 
 AI Call Studio brings caller metadata, live transcripts, summaries and call controls into one interface. The phone gateway remains a separate dependency; this repository contains the application and its integration code.
 
-The configurable hybrid upgrade is implemented locally and awaits deployment approval. See [engine settings, model audit, architecture and limits](docs/HYBRID_ENGINE.md) and [validation results](docs/HYBRID_VALIDATION.md). The default for calls and summaries is Gemini 3.8 Live; other supported models can be selected explicitly.
+Configurable routing and fallback adapters are included. See [hybrid architecture and remaining validation limits](#hybrid-architecture-work-in-progress). The default for calls and summaries is Gemini 3.8 Live; other supported models can be selected explicitly.
 
 ## Contents
 
@@ -15,6 +15,7 @@ The configurable hybrid upgrade is implemented locally and awaits deployment app
 - [Quick start](#quick-start)
 - [Using the dashboard](#using-the-dashboard)
 - [Configuration](#configuration)
+- [Reusable call templates](#reusable-call-templates)
 - [API boundaries](#api-boundaries)
 - [Testing](#testing)
 - [Deployment and rollback](#deployment-and-rollback)
@@ -31,7 +32,8 @@ The configurable hybrid upgrade is implemented locally and awaits deployment app
 | Caller identity | Displays complete supplied phone numbers and contact names. Withheld or missing identity remains unknown. |
 | Live conversations | Caller and assistant transcripts, elapsed time and call-specific controls. |
 | Conversation review | Summary, transcript and details tabs, summary retry and text export. |
-| Outgoing calls | Recipient, objective, custom instructions, language, greeting, information to collect and expected outcome. |
+| Outgoing calls | Recipient number, optional contact name and a required saved call template. |
+| Call templates | Reusable HR, sales and custom instructions; changing fields, editing, duplication and confirmed deletion. |
 | Call termination | Dashboard hangup, assistant-requested completion, consent refusal and an Asterisk duration limit. Silence detection is optional. |
 | Gateway status | **Phone connected** / **Phone offline**, based on the fixed Asterisk endpoint. Failed checks show an unavailable state. |
 | Agent settings | Language, system instructions and greeting preview. A successful save returns to the originating view. |
@@ -82,7 +84,7 @@ The frontend is plain HTML, CSS and JavaScript. Node.js is used for tests; produ
 | Local fallback | Explore Indic Lekhan INT8 STT → a local conversational LLM → Indic Tiny TTS for local inference without an external AI API. |
 | Unified AI Call Studio | Keep transcripts, history, summaries and controls behind a common application interface. |
 
-The local model names identify the integration targets for this work. Engine adapters, model/runtime compatibility, conversation recovery and summary handling during failover still require implementation and validation. The preserved legacy bridge in `fallback/` is not this self-hosted fallback.
+The local model names identify the integration targets for this work. Model/runtime compatibility, conversation recovery and summary handling during failover require validation for each deployment. The preserved legacy bridge in `fallback/` is not this self-hosted fallback.
 
 The diagrams are editable SVGs with no external assets. Regenerate them with `python scripts/render_architecture.py`.
 
@@ -142,7 +144,7 @@ Audio frames and metadata take different paths. The bridge performs format conve
 
 ### Outgoing call
 
-The dashboard submits the recipient and objective to the backend. Only the backend talks to AMI; the browser never receives AMI credentials.
+The dashboard submits the recipient, selected template and per-call values to the backend. The backend resolves the saved instructions before starting the call. Only the backend talks to AMI; the browser never receives AMI credentials.
 
 <details>
 <summary>Detailed outgoing-call sequence</summary>
@@ -157,8 +159,10 @@ sequenceDiagram
     participant Phone as Phone SIP gateway
     participant Bridge as Audio bridge
 
-    UI->>API: Submit recipient, objective and custom instructions
+    UI->>API: Submit recipient, template and per-call values
     API->>API: Authenticate and validate destination
+    API->>DB: Load saved template
+    API->>API: Check revision and resolve instructions
     API->>DB: Reserve call and store per-call instructions
     Note over API,DB: Reject overlapping call attempts
     API->>PBX: AMI Originate with correlated session UUID
@@ -266,7 +270,7 @@ The indicator reflects Asterisk's view of the endpoint. Silent network-loss dete
 
 ### Start and end a call
 
-When origination is configured, choose **New Call**, enter the recipient and objective, and add the context the assistant needs. Per-call instructions apply to that session. They do not provide live private coaching or human takeover.
+When origination is configured, choose **New Call**, enter the recipient phone number and optional name, then select a saved template. Start call is enabled only after a template is selected. If the library is empty, use **+ New template** to create the instructions first. See [Reusable call templates](#reusable-call-templates) for the complete workflow.
 
 The supplied outgoing route expects a ten-digit domestic destination. The default normalization country code is `91`; review both normalization and dialplan behavior before adapting this to another numbering plan.
 
@@ -293,13 +297,23 @@ The live bridge currently selects `gemini-3.8-live` in `live_gemini_studio.py`. 
 
 ## Reusable call templates
 
-Open **Call templates** to create a saved call setup, or adapt the HR interview and sales qualification starters. Save the purpose, agent instructions, information to collect, expected outcome, language and optional greeting once. Templates are shared within this dashboard workspace and stored in MySQL.
+Save an HR interview, sales qualification or custom call setup once and reuse it for different recipients. Each template stores its name, category, purpose, AI instructions, information to collect, expected outcome, language and optional greeting. Templates are shared within the dashboard workspace and persisted in MySQL.
 
-For changing details, write placeholders such as `{{interview_date}}`, `{{interview_time}}` or `{{product}}` in the instructions. Give each field a readable label and a default. On **New Call**, enter the recipient number and optional name first. Below them, select a template by its name and short brief. **+ New template** opens a separate call-instructions screen. Saving selects the new template and returns to the call form with the recipient intact; Cancel or Escape also returns to the call form. With defaults filled, only the new number is needed. Changing details stay collapsed unless a required value is missing. Recipient numbers and names are excluded from templates.
+The **New Call** workflow is:
 
-Each template in New Call has an Edit action. Delete is available only in the editor for an existing template and opens a custom in-app confirmation; choosing Keep template or pressing Escape sends no deletion request. Templates can also be duplicated from the library. Each outgoing call stores the resolved instructions and template name independently, so later template changes do not alter call history. The backend rejects missing fields, invalid placeholders and stale template revisions before reserving or originating a call. The template library, editor and call form adapt to phones, tablets and desktops. The isolated demo supports the same workflow in memory.
+1. Enter the recipient phone number and optional contact name first.
+2. If no templates exist, the picker shows **No call templates yet** and **Use the + button to add your first set of instructions.** The **+ New template** action opens the separate instruction editor.
+3. Save the new template to return to the call form with it selected and the recipient intact. Cancel or Escape returns without losing the recipient.
+4. When templates exist, choose one by its name and brief. The empty-state message is replaced by the list. Changing details stay collapsed when defaults are complete and open when a required value is missing.
+5. **Start call** stays disabled until a template is selected. With saved defaults filled, only the recipient number needs changing for the next call. Deleting the last template restores the empty state and disables Start call again.
 
-Existing installations need the additive database migration before the updated API is started. It backs up existing templates along with calls, transcripts and settings. The normal deployment workflow includes the new schema and assets; this feature does not automatically deploy or place calls.
+Use placeholders such as `{{interview_date}}`, `{{interview_time}}` or `{{product}}` for changing details. The editor discovers these fields and lets you assign labels and defaults. Per-call values survive switching between templates; editing a placeholder does not erase its saved label or default. Recipient names and numbers are excluded from templates.
+
+Each template has an **Edit** action. **Delete template** appears only in the editor for an existing template and opens a custom in-app confirmation with **Keep template** and **Yes, delete**. Keeping, closing or pressing Escape sends no deletion request and returns focus to the editor. Only **Yes, delete** removes the template. Templates can also be duplicated from the library.
+
+Each outgoing call stores its resolved instructions and template name independently, so editing or deleting a template does not rewrite past calls. The backend rejects missing values, invalid placeholders and stale revisions before reserving or originating a template-based call. The library, editor, picker and confirmation work on phones, tablets and desktops. The isolated demo supports the workflow in memory and resets its samples on reload.
+
+Existing installations need the additive database migration before starting the updated API. It backs up existing templates along with calls, transcripts and settings. See [the template implementation and verification notes](docs/CALL_TEMPLATES.md).
 
 ## API boundaries
 
