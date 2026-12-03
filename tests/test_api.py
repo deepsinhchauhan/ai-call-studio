@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock,AsyncMock
 import uuid
 import pytest
 from fastapi.testclient import TestClient
@@ -47,7 +47,7 @@ def test_transcript_order_and_ingestion(database):
         {'seq':2,'speaker':'caller','message':'Hello','elapsed_ms':1200}]})
     assert response.status_code==200
     assert 'INSERT IGNORE' in c.queries[0][0]
-    assert c.queries[0][1]==[(ID,2,'caller','Hello',1200)]
+    assert c.queries[0][1]==[(ID,2,'caller','Hello',1200,None,None,'unknown')]
     c=Cursor([{'seq':1},{'seq':2}]);database(c)
     assert app.transcript(ID)==[{'seq':1},{'seq':2}]
     assert 'ORDER BY seq' in c.queries[0][0]
@@ -74,7 +74,7 @@ def test_withheld_number_is_not_saved(database):
 def test_per_call_instructions_do_not_change_settings(database,monkeypatch):
     c=Cursor({'status':'dialing','objective':'Arrange a visit','instructions':'Ask for Tuesday',
         'language':'Gujarati','greeting':'Hello','collect_fields':'Time','expected_outcome':'Appointment'})
-    database(c)
+    database(c,Cursor())
     original={'system_instruction':'Global','greeting':'Default','language':'Automatic'}
     monkeypatch.setattr(app,'settings',lambda:original)
     result=app.start(app.Start(id=ID,direction='unknown',controls=True))
@@ -140,16 +140,17 @@ def test_legacy_bridge_does_not_advertise_hangup(database):
 def test_summary_success_and_failure(monkeypatch,database):
     monkeypatch.setattr(app,'transcript',lambda _: [{'message':'hello'}])
     monkeypatch.setattr(app.genai,'Client',lambda **_:SimpleNamespace(models=SimpleNamespace(generate_content=lambda **_:SimpleNamespace(text='Summary'))))
-    c=Cursor();database(c);app.summary_job(ID)
-    assert c.queries[0][1]==('Summary',ID)
+    monkeypatch.setattr(app,'gemini_live_summary',AsyncMock(return_value='Summary'))
+    c=Cursor();database(Cursor({'engine_config':None,'active_calls':0}),c);app.summary_job(ID)
+    assert c.queries[0][1]==('Summary','gemini','gemini-3.8-live',ID)
     monkeypatch.setattr(app.genai,'Client',Mock(side_effect=RuntimeError('provider unavailable')))
-    c=Cursor();database(c);app.summary_job(ID)
+    c=Cursor();database(Cursor({'engine_config':None,'active_calls':0}),c);app.summary_job(ID)
     assert "summary_status='failed'" in c.queries[0][0]
 
 
 def test_summary_database_read_failure_is_handled(monkeypatch,database):
     monkeypatch.setattr(app,'transcript',Mock(side_effect=RuntimeError('database read failed')))
-    c=Cursor();database(c);app.summary_job(ID)
+    c=Cursor();database(Cursor({'engine_config':None,'active_calls':0}),c);app.summary_job(ID)
     assert "summary_status='failed'" in c.queries[0][0]
 
 
@@ -158,7 +159,7 @@ def test_finalization_preserves_reason_and_is_idempotent(monkeypatch,database):
     c=Cursor(rowcount=0);database(c)
     r=client.post(f'/internal/calls/{ID}/finish',headers=ENGINE,json={'status':'ended','hangup_reason':'consent_refused','consent_status':'refused'})
     assert r.status_code==200
-    assert c.queries[0][1]==('ended','consent_refused','refused',ID)
+    assert c.queries[0][1]==('ended','consent_refused','refused',False,ID)
     app.summary_job.assert_not_called()
 
 

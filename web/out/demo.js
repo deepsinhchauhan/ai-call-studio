@@ -2,10 +2,10 @@
 (() => {
   const copy = value => structuredClone(value);
   const id = n => `d0000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
-  let rows, demoSettings, sequence;
+  let rows, demoSettings, sequence, templates;
   function transcript(lines){return lines.map(([speaker,message],index)=>({seq:index+1,speaker,message,elapsed_ms:1000+index*8500}))}
   function seed(){
-    const now=Date.now();
+    const now=Date.now();templates=[];
     const record=(n,minutesAgo,duration,fields)=>({id:id(n),started_at:new Date(now-minutesAgo*60000).toISOString(),ended_at:new Date(now-minutesAgo*60000+duration*1000).toISOString(),status:'ended',direction:'incoming',summary_status:'ready',control_ready:false,...fields});
     rows=[
       record(1,12,154,{contact_name:'Riya Patel',phone_number:'+12025550101',summary:'Riya confirmed tomorrow’s delivery between 10:00 and 11:00 in the morning. She will be available to receive it at reception.\n\nNext steps: send the building address and delivery reference before the visit. No payment or change of address was requested.',transcript:transcript([
@@ -66,10 +66,32 @@
     if(path==='/settings'&&method==='PUT'){demoSettings=copy(body);return copy(demoSettings)}
     if(path==='/capabilities'&&method==='GET')return {outgoing:true,hangup:true};
     if(path==='/gateway'&&method==='GET')return {state:'online',connected:true,in_call:rows.some(inProgress),endpoint:'demo'};
+    if(path==='/templates'&&method==='GET')return copy(templates);
+    if(path==='/templates'&&method==='POST'){
+      const template={...copy(body),id:id(sequence++),revision:1};templates.unshift(template);return copy(template);
+    }
+    const templateMatch=path.match(/^\/templates\/([a-f0-9-]{36})$/i);
+    if(templateMatch){
+      const template=templates.find(t=>t.id===templateMatch[1]);
+      if(!template)throw Error('Template not found.');
+      if(method==='DELETE'){templates=templates.filter(t=>t!==template);return {deleted:true}}
+      if(method==='PUT'){
+        if(template.revision!==body.revision)throw Error('This template changed. Reopen it.');
+        Object.assign(template,copy(body),{revision:template.revision+1});return copy(template);
+      }
+    }
     if(path==='/calls'&&method==='GET')return copy(rows.map(({transcript,...row})=>row));
     if(path==='/calls'&&method==='POST'){
       if(rows.some(inProgress))throw Error('End the sample live call before simulating another.');
-      const row={id:id(sequence++),phone_number:body.phone_number,contact_name:body.contact_name,direction:'outgoing',status:'active',control_ready:true,started_at:new Date().toISOString(),ended_at:null,summary_status:'pending',summary:null,transcript:transcript([
+      if(body.template_id){
+        const template=templates.find(t=>t.id===body.template_id);
+        if(!template)throw Error('Template not found.');
+        if(body.template_revision!==template.revision)throw Error('Template changed. Reopen New Call.');
+        const values=Object.fromEntries(template.variables.map(v=>[v.key,body.template_variables[v.key]??v.default_value]));
+        if(Object.values(values).some(v=>!v.trim()))throw Error('Fill all template details.');
+        body={...body,call_template_name:template.name,...Object.fromEntries(['objective','instructions','collect_fields','greeting','expected_outcome'].map(key=>[key,template[key].replace(/\{\{\s*([a-z][a-z0-9_]{0,39})\s*\}\}/g,(_,key)=>values[key])]))};
+      }
+      const row={id:id(sequence++),phone_number:body.phone_number,contact_name:body.contact_name,objective:body.objective,instructions:body.instructions,collect_fields:body.collect_fields,expected_outcome:body.expected_outcome,call_template_name:body.call_template_name,direction:'outgoing',status:'active',control_ready:true,started_at:new Date().toISOString(),ended_at:null,summary_status:'pending',summary:null,transcript:transcript([
         ['agent',body.greeting||'Hello, this is a simulated AI call. May we continue?'],
         ['caller','Yes, please go ahead.'],
         ['agent',`The purpose of this sample call is: ${body.objective}`],
@@ -117,8 +139,9 @@
     
     const signout=document.querySelector('.signout span');if(signout)signout.textContent='Exit demo';
   };
-  newCall=function(){
-    baseNewCall();
+  const baseTemplateCall=CallTemplates.openCall;
+  CallTemplates.openCall=function(...args){
+    baseTemplateCall(...args);
     const modal=$('newCallDialog');if(!modal)return;
     const note=document.createElement('p');note.className='demo-modal-note';note.textContent='Simulation only. No number will be dialed, and no AI service will be contacted.';
     modal.querySelector('.modal-body').prepend(note);
@@ -135,7 +158,7 @@
     try{await api('/calls/'+callId,'DELETE');selected=null;await refresh(true);toast('Sample conversation removed.')}catch(error){toast(error.message)}
   };
   window.resetDemo=function(){
-    closeNewCall();seed();epoch++;selectionVersion++;settingsOrigin=null;
+    CallTemplates.reset();closeNewCall();seed();epoch++;selectionVersion++;settingsOrigin=null;
     page='Overview';selected=null;manualSelection=false;mobileDetail=false;menuOpen=false;tab='Summary';filter='All';query='';errorText='';lastFingerprint='';
     settings={prompt:demoSettings.system_instruction,greeting:demoSettings.greeting,language:demoSettings.language};draft={...settings};
     capabilities={outgoing:true,hangup:true};gateway={state:'online',connected:true,in_call:false,endpoint:'demo'};key='';ready=true;loaded=true;

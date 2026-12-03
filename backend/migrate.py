@@ -8,10 +8,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 import os
 import pymysql
+from call_templates import TEMPLATE_SCHEMA
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
 COLUMNS = {
+    'call_template_id': 'CHAR(36) NULL', 'call_template_name': 'VARCHAR(120) NULL',
     'phone_number': 'VARCHAR(32) NULL', 'phone_raw': 'VARCHAR(128) NULL',
     'contact_name': 'VARCHAR(200) NULL', 'asterisk_channel': 'VARCHAR(256) NULL',
     'telephony_uniqueid': 'VARCHAR(128) NULL', 'objective': 'TEXT NULL',
@@ -20,7 +22,17 @@ COLUMNS = {
     'hangup_reason': 'VARCHAR(80) NULL', 'consent_status': "VARCHAR(24) NOT NULL DEFAULT 'unknown'",
     'hangup_requested': 'BOOLEAN NOT NULL DEFAULT FALSE',
     'control_ready': 'BOOLEAN NOT NULL DEFAULT FALSE',
+    'engine_mode': 'VARCHAR(24) NULL', 'engine_config': 'JSON NULL',
+    'initial_provider': 'VARCHAR(80) NULL', 'final_provider': 'VARCHAR(80) NULL',
+    'engine_status': "VARCHAR(24) NOT NULL DEFAULT 'unknown'",
+    'engine_revision': 'INT NOT NULL DEFAULT 0', 'provider_switches': 'JSON NULL',
+    'failover_reason': 'VARCHAR(80) NULL', 'engine_health': 'JSON NULL', 'engine_metrics': 'JSON NULL',
+    'summary_provider': 'VARCHAR(80) NULL', 'summary_model': 'VARCHAR(200) NULL',
+    'transcript_delivery_failed': 'BOOLEAN NOT NULL DEFAULT FALSE',
+    'engine_fault': 'VARCHAR(80) NULL',
 }
+TRANSCRIPT_COLUMNS = {'provider': 'VARCHAR(80) NULL', 'turn_id': 'VARCHAR(80) NULL',
+                      'delivery_status': "VARCHAR(24) NOT NULL DEFAULT 'unknown'"}
 
 
 def connect():
@@ -62,7 +74,9 @@ def migrate(connection, backup_dir):
         with path.open('x', encoding='utf-8') as out:
             try:
                 path.chmod(0o600)
-                for table in ('calls', 'transcripts', 'settings'):
+                cursor.execute("SHOW TABLES LIKE 'call_templates'")
+                template_tables=('call_templates',) if cursor.fetchone() else ()
+                for table in ('calls', 'transcripts', 'settings')+template_tables:
                     cursor.execute('SHOW CREATE TABLE `' + table + '`')
                     out.write(json.dumps({'table': table, 'schema': cursor.fetchone()}, default=str) + '\n')
                     with connection.cursor(pymysql.cursors.SSDictCursor) as records:
@@ -72,11 +86,17 @@ def migrate(connection, backup_dir):
                                 out.write(json.dumps({'table': table, 'row': row}, default=str, ensure_ascii=False) + '\n')
             except BaseException:
                 raise RuntimeError('Backup failed; schema has not been changed') from None
+        cursor.execute(TEMPLATE_SCHEMA)
         cursor.execute('SHOW COLUMNS FROM calls')
         existing = {row['Field'] for row in cursor.fetchall()}
         for name, definition in COLUMNS.items():
             if name not in existing:
                 cursor.execute(f'ALTER TABLE calls ADD COLUMN `{name}` {definition}')
+        cursor.execute('SHOW COLUMNS FROM transcripts')
+        transcript_columns = {row['Field'] for row in cursor.fetchall()}
+        for name, definition in TRANSCRIPT_COLUMNS.items():
+            if name not in transcript_columns:
+                cursor.execute(f'ALTER TABLE transcripts ADD COLUMN `{name}` {definition}')
         cursor.execute('SHOW INDEX FROM calls')
         indexes = {row['Key_name'] for row in cursor.fetchall()}
         for name, fields in {'idx_calls_started': 'started_at, id',

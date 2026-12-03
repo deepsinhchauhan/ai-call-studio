@@ -17,22 +17,24 @@ class SilenceTracker:
         self.warned = False
 
     def action(self, now):
-        if not self.hangup:
+        if not self.hangup and not self.warning:
             return None
         elapsed = now - self.last_activity
-        if elapsed >= self.hangup:
+        if self.hangup and elapsed >= self.hangup:
             return 'hangup'
-        if elapsed >= self.warning and not self.warned:
+        if self.warning and elapsed >= self.warning and not self.warned:
             self.warned = True
             return 'warn'
         return None
 
 
-async def drain_and_terminate(playback, writer, timeout=20, tail=.35):
+async def drain_and_terminate(playback, writer, timeout=20, tail=.35, should_terminate=None):
     try:
         await asyncio.wait_for(playback.join(), timeout=timeout)
     except asyncio.TimeoutError:
         pass
     await asyncio.sleep(tail)
+    if should_terminate and not should_terminate():
+        return
     writer.write(struct.pack('!BH', 0x00, 0))
     await asyncio.wait_for(writer.drain(), timeout=3)

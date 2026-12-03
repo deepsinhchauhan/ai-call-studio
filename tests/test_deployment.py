@@ -65,6 +65,20 @@ def test_path_guards_and_restore(tmp_path,monkeypatch):
     with pytest.raises(ValueError):remote.safe_path(remote.ROOT,'.env')
 
 
+def test_rolled_back_release_reuses_only_verified_backup(tmp_path,monkeypatch):
+    import hashlib
+    monkeypatch.setattr(remote,'ROOT',tmp_path/'app');remote.ROOT.mkdir()
+    monkeypatch.setattr(remote,'BACKUPS',tmp_path/'backups')
+    remote.write_file(remote.ROOT,'backend/app.py',b'original')
+    previous={name:None for name in remote.ALLOWED}
+    previous['backend/app.py']=hashlib.sha256(b'original').hexdigest()
+    manifest={'release_id':'retry-test','previous':previous}
+    directory=remote.backup(manifest)
+    assert remote.backup(manifest)==directory
+    (directory/'backend/app.py').write_bytes(b'changed backup')
+    with pytest.raises(ValueError,match='approved source baseline'):remote.backup(manifest)
+
+
 def test_dialplan_change_preserves_unrelated_contexts():
     original='; top comment\n[unrelated]\nexten => s,1,NoOp()\n'
     original+=''.join('['+name+']\nexten => s,1,Hangup()\n' for name in sorted(provision.CONTEXTS))
@@ -80,6 +94,7 @@ def test_failed_remote_health_rolls_back_source(tmp_path,monkeypatch):
     folder=release.build(tmp_path/'release')
     monkeypatch.setattr(remote,'ROOT',tmp_path/'app');remote.ROOT.mkdir()
     monkeypatch.setattr(remote,'BACKUPS',tmp_path/'backups')
+    baseline=json.loads((release.ROOT/'deploy/baseline.json').read_text())
     # Make a synthetic reviewed baseline, exercising the complete deploy transaction.
     with zipfile.ZipFile(folder/'release.zip') as archive:entries={n:archive.read(n) for n in archive.namelist()}
     manifest=json.loads(entries['manifest.json'])
@@ -92,6 +107,7 @@ def test_failed_remote_health_rolls_back_source(tmp_path,monkeypatch):
     with zipfile.ZipFile(folder/'release.zip','w') as archive:
         for name,data in entries.items():archive.writestr(name,data)
     monkeypatch.setattr(remote,'idle',lambda:None)
+    monkeypatch.setattr(remote,'preflight_models',lambda files:None)
     transitions=[]
     commands=[]
     monkeypatch.setattr(remote,'stop',lambda:transitions.append('stop'))

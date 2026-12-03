@@ -18,6 +18,44 @@ async function nav(page,name){
   await page.locator('.main-nav').getByRole('button',{name,exact:true}).click();
 }
 
+test('templates can be created and reused in the isolated demo',async({page})=>{
+  await open(page);await nav(page,'Call templates');
+  await page.getByRole('button',{name:/Sales · Lead qualification/}).click();
+  await page.getByLabel('Default for company').fill('Northstar');
+  await page.getByLabel('Default for product').fill('Scheduling software');
+  await page.getByRole('button',{name:'Save template',exact:true}).click();
+  await expect(page.locator('.template-card')).toHaveCount(1);
+  await page.getByRole('button',{name:'Use template'}).click();
+  await expect(page.locator('.demo-modal-note')).toBeVisible();
+  await page.getByLabel('Recipient phone number').fill('+12025550109');
+  await page.getByRole('button',{name:'Simulate call',exact:true}).click();
+  await expect(page.getByRole('heading',{level:1})).toHaveText('Live calls');
+  await expect(page.locator('#messages')).toContainText('Scheduling software from Northstar');
+  await page.getByRole('tab',{name:'Details',exact:true}).click();
+  await expect(page.locator('.details-list').first()).toContainText('Sales lead qualification');
+  await page.getByRole('button',{name:'Reset demo'}).click();await nav(page,'Call templates');
+  await expect(page.locator('.template-card')).toHaveCount(0);
+});
+
+test('inline edit and confirmed delete work in the isolated demo without changing call history',async({page})=>{
+  await open(page);await page.getByRole('button',{name:'New Call',exact:true}).click();
+  await page.getByLabel('Recipient phone number').fill('+12025550109');await page.getByLabel('Contact name (optional)').fill('Sample recipient');
+  await page.getByRole('button',{name:'Add call template',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Delete template',exact:true})).toHaveCount(0);
+  await page.getByLabel('Template name',{exact:true}).fill('Follow-up');await page.getByLabel('Purpose of the call').fill('Confirm the next meeting');
+  await page.getByRole('button',{name:'Save template',exact:true}).click();
+  await page.getByRole('button',{name:'Edit Follow-up',exact:true}).click();
+  await page.getByLabel('Template name',{exact:true}).fill('Meeting follow-up');await page.getByRole('button',{name:'Save template',exact:true}).click();
+  await expect(page.getByRole('radio',{name:'Meeting follow-up',exact:true})).toBeChecked();
+  await page.getByRole('button',{name:'Edit Meeting follow-up',exact:true}).click();
+  await page.getByRole('button',{name:'Delete template',exact:true}).click();await page.getByRole('alertdialog').getByRole('button',{name:'Keep template',exact:true}).click();
+  await expect(page.getByLabel('Template name',{exact:true})).toHaveValue('Meeting follow-up');
+  await page.getByRole('button',{name:'Delete template',exact:true}).click();await page.getByRole('alertdialog').getByRole('button',{name:'Yes, delete',exact:true}).click();
+  await expect(page.getByRole('radio')).toHaveCount(0);await expect(page.getByRole('button',{name:'Simulate call',exact:true})).toBeDisabled();
+  await expect(page.getByLabel('Recipient phone number')).toHaveValue('+12025550109');await expect(page.getByLabel('Contact name (optional)')).toHaveValue('Sample recipient');
+  await page.keyboard.press('Escape');await expect(page.locator('.call-row')).toHaveCount(6);
+});
+
 test('sample overview shows full numbers, computed totals, summary and transcript',async({page})=>{
   await open(page);
   await expect(page.locator('.call-row')).toHaveCount(6);
@@ -29,8 +67,8 @@ test('sample overview shows full numbers, computed totals, summary and transcrip
   await expect(page.locator('#messages .msg')).toHaveCount(7);
   await expect(page.locator('#messages')).toContainText('building address and delivery reference');
   await page.getByRole('tab',{name:'Details',exact:true}).click();
-  await expect(page.locator('.details-list')).toContainText('+12025550101');
-  await expect(page.locator('.details-list')).toContainText('Riya Patel');
+  await expect(page.locator('.details-list').first()).toContainText('+12025550101');
+  await expect(page.locator('.details-list').first()).toContainText('Riya Patel');
 });
 
 test('demo history filters and searches sample conversations',async({page})=>{
@@ -76,10 +114,12 @@ test('outgoing demo form simulates a call with custom context',async({page})=>{
   await expect(page.getByRole('dialog')).toContainText('No number will be dialed');
   await page.getByLabel('Recipient phone number').fill('+12025550109');
   await page.getByLabel('Contact name (optional)').fill('Sample recipient');
+  await page.getByRole('button',{name:'Add call template'}).click();await page.getByLabel('Template name',{exact:true}).fill('Appointment confirmation');
   await page.getByLabel('Purpose of the call').fill('Confirm the Thursday appointment');
   await page.getByLabel('Custom AI instructions').fill('Ask about accessibility and note any requests.');
   await page.getByLabel('Information to collect').fill('Preferred time');
   await page.getByLabel('Expected outcome').fill('An agreed appointment time');
+  await page.getByRole('button',{name:'Save template',exact:true}).click();await expect(page.getByRole('radio',{name:'Appointment confirmation',exact:true})).toBeChecked();
   await page.getByRole('button',{name:'Simulate call',exact:true}).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.detail-title')).toContainText('Sample recipient');
@@ -140,8 +180,8 @@ for(const width of [320,390,768,1024,1440,1920])test(`demo layout and dialog rem
   await page.getByRole('button',{name:'New Call',exact:true}).click();
   await expect(page.getByRole('button',{name:'Simulate call',exact:true})).toBeInViewport();
   if([390,768,1440].includes(width))await page.screenshot({path:`.artifacts/screenshots/demo-call-${width}.png`,fullPage:true});
-  await page.getByLabel('Expected outcome').scrollIntoViewIfNeeded();
-  const field=await page.getByLabel('Expected outcome').boundingBox(),footer=await page.locator('.modal-actions').boundingBox();
+  await page.getByRole('button',{name:'Add call template'}).focus();
+  const field=await page.getByRole('button',{name:'Add call template'}).boundingBox(),footer=await page.locator('.modal-actions').boundingBox();
   expect(field.y+field.height).toBeLessThanOrEqual(footer.y);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);

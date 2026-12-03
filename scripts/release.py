@@ -11,12 +11,13 @@ from datetime import datetime,timezone
 ROOT=Path(__file__).resolve().parent.parent
 FILES=['backend/app.py','backend/phone.py','backend/telephony.py','backend/migrate.py',
        'backend/requirements.txt','web/out/index.html','web/out/app.js','web/out/call-state.js',
-       'web/out/views.js','web/out/styles.css',
+       'web/out/views.js','web/out/templates.js','backend/call_templates.py','web/out/styles.css',
        'web/out/demo.html','web/out/demo.js','web/out/demo.css','web/out/fonts/ibm-plex-sans-400.ttf',
        'web/out/fonts/ibm-plex-sans-500.ttf','web/out/fonts/ibm-plex-sans-600.ttf','web/out/fonts/OFL.txt',
        'bridge_hooks.py','bridge_control.py','live_gemini_studio.py','start_api.sh','start_bridge.sh',
        'asterisk/metadata_agi.py','asterisk/extensions-call-studio.conf.example',
-       'asterisk/manager-call-studio.conf.example','scripts/healthcheck.py']
+       'asterisk/manager-call-studio.conf.example','scripts/healthcheck.py','scripts/inject_engine_fault.py']
+FILES += ['ai_engine/__init__.py', 'ai_engine/base.py', 'ai_engine/call_session.py', 'ai_engine/conversation.py', 'ai_engine/gemini_live.py', 'ai_engine/health.py', 'ai_engine/http_client.py', 'ai_engine/local/__init__.py', 'ai_engine/local/llm.py', 'ai_engine/local/runtime.py', 'ai_engine/local/stt.py', 'ai_engine/local/tts.py', 'ai_engine/local/vad.py', 'ai_engine/local/worker.py', 'ai_engine/local_pipeline.py', 'ai_engine/metrics.py', 'ai_engine/model_config.py', 'ai_engine/router.py', 'ai_engine/secrets.py', 'ai_engine/settings.py', 'ai_engine/summary.py', 'ai_engine/text_provider.py', 'web/out/engine-settings.js', 'assets/announcements/unavailable.wav', 'assets/announcements/transition.wav', 'assets/announcements/consent.wav']
 
 
 def build(destination=None):

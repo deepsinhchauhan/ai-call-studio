@@ -21,10 +21,11 @@ def check():
     result={'dashboard':status('/'),'anonymous_api':status('/api/settings'),
         'authenticated_api':status('/api/settings',os.environ['ADMIN_PASSWORD']),
         'javascript':status('/app.js'),'state_script':status('/call-state.js'),
-        'views':status('/views.js'),'stylesheet':status('/styles.css'),
+        'views':status('/views.js'),'templates_script':status('/templates.js'),'templates_api':status('/api/templates',os.environ['ADMIN_PASSWORD']),'stylesheet':status('/styles.css'),
+        'engine_ui':status('/engine-settings.js'),'engine_api':status('/api/engine',os.environ['ADMIN_PASSWORD']),
         'font':status('/fonts/ibm-plex-sans-400.ttf')}
     if result!={'dashboard':200,'anonymous_api':401,'authenticated_api':200,'javascript':200,'state_script':200,
-                'views':200,'stylesheet':200,'font':200}:
+                'views':200,'templates_script':200,'templates_api':200,'stylesheet':200,'font':200,'engine_ui':200,'engine_api':200}:
         raise RuntimeError('Call Studio health check failed: '+json.dumps(result))
     return result
 

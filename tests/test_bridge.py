@@ -97,6 +97,12 @@ def test_silence_warning_once_and_caller_resets_it():
     with pytest.raises(ValueError):SilenceTracker(60,30)
 
 
+def test_warning_only_never_hangs_up():
+    tracker=SilenceTracker(10,0,now=0)
+    assert tracker.action(10)=='warn'
+    assert tracker.action(1000) is None
+
+
 @pytest.mark.parametrize('manual',[False,True])
 @pytest.mark.parametrize('interrupted',[False,True])
 async def test_actual_bridge_end_call_and_cleanup(monkeypatch,manual,interrupted):
@@ -151,10 +157,11 @@ async def test_gemini_connection_failure_finalizes_call(monkeypatch):
     reader=asyncio.StreamReader();writer=Writer();session=uuid.uuid4()
     reader.feed_data(struct.pack('!BH',1,16)+session.bytes)
     studio=SimpleNamespace(id=str(session),start=AsyncMock(return_value={
-        'system_instruction':'Helpful','greeting':'Consent','language':'English'}),finish=AsyncMock())
+        'system_instruction':'Helpful','greeting':'Consent','language':'English','engine':{'mode':'gemini_only','retries':0}}),finish=AsyncMock())
     monkeypatch.setattr(bridge,'StudioCall',lambda _:studio)
     def fail(**kwargs):raise ConnectionError('provider offline')
     monkeypatch.setattr(bridge,'client',SimpleNamespace(aio=SimpleNamespace(live=SimpleNamespace(connect=fail))))
+    monkeypatch.setattr('ai_engine.call_session.CallSession.asset',AsyncMock())
     await bridge.handle_call(reader,writer)
     assert writer.closed and not bridge.active_call
     studio.finish.assert_awaited_once_with('error','connection_failed','unknown')

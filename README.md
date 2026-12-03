@@ -4,6 +4,8 @@ A calling workspace for reviewing conversations, configuring an AI assistant and
 
 AI Call Studio brings caller metadata, live transcripts, summaries and call controls into one interface. The phone gateway remains a separate dependency; this repository contains the application and its integration code.
 
+The configurable hybrid upgrade is implemented locally and awaits deployment approval. See [engine settings, model audit, architecture and limits](docs/HYBRID_ENGINE.md) and [validation results](docs/HYBRID_VALIDATION.md). The default for calls and summaries is Gemini 3.8 Live; other supported models can be selected explicitly.
+
 ## Contents
 
 - [Capabilities](#capabilities)
@@ -68,9 +70,9 @@ The frontend is plain HTML, CSS and JavaScript. Node.js is used for tests; produ
 
 ### Hybrid architecture: work in progress
 
-![Hybrid architecture work in progress: a shared call input feeds an intelligent router, with Gemini 3.8 Live as the primary engine and a self-hosted STT, LLM and TTS fallback, both connected to AI Call Studio. Engine routing and automatic local failover are work in progress and not yet available in the current release.](docs/diagrams/hybrid-architecture.svg)
+![Hybrid architecture work in progress: a shared call input feeds an intelligent router, with Gemini 3.8 Live as the primary engine and a self-hosted STT, LLM and TTS fallback, both connected to AI Call Studio. Routing adapters are included in source; complete local fallback acceptance is still work in progress.](docs/diagrams/hybrid-architecture.svg)
 
-**Work in progress.** Currently working on engine routing, automatic failover and the local STT → LLM → TTS pipeline. These features are not yet available in the current release; calls currently use the Gemini live bridge.
+**Work in progress.** Routing adapters, provider configuration and the local speech pipeline are included in this source. Gemini Live remains the preferred call path. Complete real-call fallback acceptance and fully offline reasoning remain unverified; configure and test an available reasoning provider before relying on fallback.
 
 | Block | Intended responsibility |
 | --- | --- |
@@ -280,7 +282,7 @@ Use `.env.example` as a reference. Local development uses generated `.env.local`
 | `ENGINE_TOKEN` | Separate credential for bridge and metadata events. |
 | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | MySQL connection settings. |
 | `GEMINI_API_KEY` | Provider credential used on the server. |
-| `SUMMARY_MODEL` | Summary model; defaults to `gemini-3.8-flash`. |
+| `SUMMARY_MODEL` | Summary Live model; defaults to `gemini-3.8-live` and is configurable in Agent settings. |
 | `DEFAULT_COUNTRY_CODE` | Conservative phone-number normalization; defaults to `91`. |
 | `AMI_USERNAME`, `AMI_PASSWORD`, `AMI_PORT` | Restricted local Asterisk management connection. |
 | `SILENCE_WARNING_SECONDS`, `SILENCE_HANGUP_SECONDS` | Optional silence warning/termination thresholds; disabled by default. |
@@ -288,6 +290,16 @@ Use `.env.example` as a reference. Local development uses generated `.env.local`
 | `CALL_STUDIO_ENV_FILE` | Selects an alternate environment file, including local development. |
 
 The live bridge currently selects `gemini-3.8-live` in `live_gemini_studio.py`. Provider availability and quota must be verified in your own environment. A model change should be reviewed alongside its audio, transcription and tool-calling behavior.
+
+## Reusable call templates
+
+Open **Call templates** to create a saved call setup, or adapt the HR interview and sales qualification starters. Save the purpose, agent instructions, information to collect, expected outcome, language and optional greeting once. Templates are shared within this dashboard workspace and stored in MySQL.
+
+For changing details, write placeholders such as `{{interview_date}}`, `{{interview_time}}` or `{{product}}` in the instructions. Give each field a readable label and a default. On **New Call**, enter the recipient number and optional name first. Below them, select a template by its name and short brief. **+ New template** opens a separate call-instructions screen. Saving selects the new template and returns to the call form with the recipient intact; Cancel or Escape also returns to the call form. With defaults filled, only the new number is needed. Changing details stay collapsed unless a required value is missing. Recipient numbers and names are excluded from templates.
+
+Each template in New Call has an Edit action. Delete is available only in the editor for an existing template and opens a custom in-app confirmation; choosing Keep template or pressing Escape sends no deletion request. Templates can also be duplicated from the library. Each outgoing call stores the resolved instructions and template name independently, so later template changes do not alter call history. The backend rejects missing fields, invalid placeholders and stale template revisions before reserving or originating a call. The template library, editor and call form adapt to phones, tablets and desktops. The isolated demo supports the same workflow in memory.
+
+Existing installations need the additive database migration before the updated API is started. It backs up existing templates along with calls, transcripts and settings. The normal deployment workflow includes the new schema and assets; this feature does not automatically deploy or place calls.
 
 ## API boundaries
 
@@ -299,6 +311,8 @@ The dashboard calls `/api/*` with its dashboard Bearer credential. Bridge and AG
 | `GET /api/calls` | Recent call history. |
 | `GET /api/calls/{id}` | A call and its ordered transcript. |
 | `POST /api/calls` | Request an outgoing call. |
+| `GET /api/templates`, `POST /api/templates` | List or create reusable call setups. |
+| `PUT /api/templates/{id}`, `DELETE /api/templates/{id}` | Edit or delete a saved setup. |
 | `POST /api/calls/{id}/hangup` | Request call-specific termination. |
 | `POST /api/calls/{id}/summarize` | Retry summary generation. |
 | `DELETE /api/calls/{id}` | Delete the application's call record and associated transcript. |
@@ -448,3 +462,8 @@ Obtain appropriate caller consent. The assistant is instructed to disclose AI tr
 - [Validation](docs/VALIDATION.md)
 - [Interface design](docs/DESIGN.md)
 - [Self-hosted font license](web/out/fonts/OFL.txt)
+
+
+### Optional local speech configuration
+
+Installation-specific `models/manifest.json`, model weights and credentials are not published or included in public release archives. Existing installations retain their private audited manifest. New installations can configure `LOCAL_PYTHON`, `LOCAL_STT_PATH`, `LOCAL_TTS_PATH` and `LOCAL_FLOW_DECODER_PATH` as described in `.env.example`; local speech and a compatible reasoning provider must be available before enabling that pipeline. The deployment helper validates an existing private manifest when present and preserves it during source updates.

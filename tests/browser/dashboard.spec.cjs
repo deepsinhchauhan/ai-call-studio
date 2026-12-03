@@ -2,7 +2,7 @@ const {test,expect}=require('@playwright/test');
 const A='11111111-1111-4111-8111-111111111111',B='22222222-2222-4222-8222-222222222222',C='33333333-3333-4333-8333-333333333333';
 function call(id,time,overrides={}){const started_at=`2026-12-02T${time}`;return {id,started_at,ended_at:new Date(Date.parse(started_at+'Z')+90000).toISOString(),status:'ended',direction:'incoming',summary:'Summary '+id,summary_status:'ready',transcript:[],...overrides}}
 async function setup(page,initial){
-  const state={rows:initial,requests:[],outgoing:true,gateway:{state:'online',connected:true,in_call:false}};
+  const state={rows:initial,templates:[],requests:[],outgoing:true,gateway:{state:'online',connected:true,in_call:false}};
   await page.route('**/api/**',async route=>{
     const request=route.request(),url=new URL(request.url()),resource=url.pathname.slice(4);
     if(request.headers().authorization!=='Bearer local-browser-test')return route.fulfill({status:401,json:{}});
@@ -14,6 +14,10 @@ async function setup(page,initial){
       }
       return route.fulfill({json:request.method()==='PUT'?request.postDataJSON():{system_instruction:'Helpful',language:'English',greeting:'Ask consent'}});
     }
+    if(resource==='/templates'){
+      if(request.method()==='POST'){const template={...request.postDataJSON(),id:A,revision:1};state.templates.push(template);return route.fulfill({status:201,json:template})}
+      return route.fulfill({json:state.templates});
+    }
     if(resource==='/capabilities')return route.fulfill({json:{outgoing:state.outgoing,hangup:true}});
     if(resource==='/gateway')return state.failGateway?route.fulfill({status:503,json:{}}):route.fulfill({json:state.gateway});
     if(resource==='/calls'&&request.method()==='GET')return state.failCalls?route.fulfill({status:503,json:{detail:'Service unavailable'}}):route.fulfill({json:state.rows.map(({transcript,...row})=>row)});
@@ -24,7 +28,7 @@ async function setup(page,initial){
     if(request.method()==='POST'){
       state.requests.push({resource,body:request.postDataJSON()});
       if(resource==='/calls'){
-        const body=request.postDataJSON();state.rows.unshift(call(C,'13:00:00',{...body,status:'dialing',direction:'outgoing',control_ready:false}));
+        const requestBody=request.postDataJSON(),template=state.templates.find(t=>t.id===requestBody.template_id),body={...template,...requestBody};delete body.id;state.rows.unshift(call(C,'13:00:00',{...body,status:'dialing',direction:'outgoing',control_ready:false}));
         return route.fulfill({status:202,json:{id:C,status:'dialing'}});
       }
       const summaryCall=state.rows.find(c=>resource==='/calls/'+c.id+'/summarize');
@@ -107,21 +111,31 @@ test('live transcript follows bottom and preserves a reader scrolled upward',asy
 test('outgoing form sends per-call instructions and end control targets its ID',async({page})=>{
   const state=await setup(page,[call(A,'10:00:00')]);
   await page.getByRole('button',{name:'New Call',exact:true}).click();
-  await page.getByLabel('Recipient phone number').fill('+919876543210');await page.getByLabel('Purpose of the call').fill('Arrange delivery');
+  await page.getByLabel('Recipient phone number').fill('+919876543210');await page.getByLabel('Contact name (optional)').fill('Delivery contact');await page.getByRole('button',{name:'Add call template'}).click();await page.getByLabel('Template name',{exact:true}).fill('Delivery');await page.getByLabel('Purpose of the call').fill('Arrange delivery');
   await page.getByLabel('Custom AI instructions').fill('Ask for tomorrow');await page.getByLabel('Information to collect').fill('Arrival time');
-  await page.getByLabel('Contact name (optional)').fill('Delivery contact');await page.getByLabel('Language',{exact:true}).selectOption('Gujarati');
+  await page.getByLabel('Language',{exact:true}).selectOption('Gujarati');
   await page.getByLabel('Optional greeting').fill('Hello, I am calling about a delivery.');
   await page.getByLabel('Expected outcome').fill('Confirm a delivery window');
+  await page.getByRole('button',{name:'Save template',exact:true}).click();await expect(page.getByRole('radio',{name:'Delivery',exact:true})).toBeChecked();
   await page.getByRole('button',{name:'Start call',exact:true}).click();
   await expect.poll(()=>state.requests.length).toBe(1);
-  expect(state.requests[0].body.instructions).toBe('Ask for tomorrow');
-  expect(state.requests[0].body.collect_fields).toBe('Arrival time');
-  expect(state.requests[0].body.expected_outcome).toBe('Confirm a delivery window');
-  expect(state.requests[0].body.language).toBe('Gujarati');
+  expect(state.templates[0].instructions).toBe('Ask for tomorrow');
+  expect(state.templates[0].collect_fields).toBe('Arrival time');
+  expect(state.templates[0].expected_outcome).toBe('Confirm a delivery window');
+  expect(state.templates[0].language).toBe('Gujarati');
   expect(state.requests[0].body.contact_name).toBe('Delivery contact');
   await page.getByRole('button',{name:'End call',exact:true}).click();
   await expect.poll(()=>state.requests.length).toBe(2);
   expect(state.requests[1].resource).toBe('/calls/'+C+'/hangup');
+});
+
+test('changing an auto-filled number clears its old contact name but preserves manual names',async({page})=>{
+  await setup(page,[call(A,'10:00:00',{phone_number:'+919876543210',contact_name:'Saved contact'})]);
+  await page.getByRole('button',{name:'New Call',exact:true}).click();
+  const number=page.getByLabel('Recipient phone number'),name=page.getByLabel('Contact name (optional)');
+  await number.fill('+919876543210');await name.click();await expect(name).toHaveValue('Saved contact');
+  await number.fill('+919876543211');await name.click();await expect(name).toHaveValue('');
+  await name.fill('Manually entered');await number.fill('+919876543212');await name.click();await expect(name).toHaveValue('Manually entered');
 });
 
 test('mobile layout has no horizontal overflow',async({page})=>{
@@ -172,7 +186,7 @@ test('assistant settings preview, save and discard remain functional',async({pag
   await page.getByLabel('Preferred language').selectOption('Gujarati');
   await page.getByRole('button',{name:'Save settings',exact:true}).click();
   await expect.poll(()=>state.requests.length).toBe(1);
-  expect(state.requests[0].body).toEqual({system_instruction:'Help arrange a delivery.',greeting:'Hello, may I help with your appointment?',language:'Gujarati'});
+  expect(state.requests[0].body).toMatchObject({system_instruction:'Help arrange a delivery.',greeting:'Hello, may I help with your appointment?',language:'Gujarati',engine:{mode:'auto',gemini_model:'gemini-3.8-live'}});
   await expect(page.getByRole('heading',{level:1})).toHaveText('Call overview');
   await page.getByRole('button',{name:'Agent settings',exact:true}).click();
   await page.getByLabel('System instructions').fill('Unsaved change');
@@ -216,7 +230,7 @@ test('failed settings save keeps edits and does not navigate away',async({page})
   await page.getByRole('button',{name:'Agent settings',exact:true}).click();
   await page.getByLabel('System instructions').fill('Keep these unsaved instructions.');
   await page.getByRole('button',{name:'Save settings',exact:true}).click();
-  await expect(page.getByRole('status')).toContainText('Settings could not be saved');
+  await expect(page.locator('.notice')).toContainText('Settings could not be saved');
   await expect(page.getByRole('heading',{level:1})).toHaveText('Agent settings');
   await expect(page.getByLabel('System instructions')).toHaveValue('Keep these unsaved instructions.');
   await expect(page.getByRole('button',{name:'Save settings',exact:true})).toBeEnabled();
@@ -255,7 +269,7 @@ test('call dialog traps focus, closes with Escape and does not call on cancel',a
   await page.getByRole('button',{name:'New Call',exact:true}).click();
   await expect(page.getByLabel('Recipient phone number')).toBeFocused();
   await expect(page.locator('#app')).toHaveAttribute('inert','');
-  const submit=page.getByRole('button',{name:'Start call',exact:true});await submit.focus();await page.keyboard.press('Tab');
+  const cancel=page.getByRole('button',{name:'Cancel',exact:true});await cancel.focus();await page.keyboard.press('Tab');
   await expect(page.getByRole('button',{name:'Close new call',exact:true})).toBeFocused();
   await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('#app')).not.toHaveAttribute('inert','');
@@ -325,8 +339,8 @@ for(const width of [320,390,768,1024,1440,1920]){
     await page.getByRole('button',{name:'New Call',exact:true}).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     expect(await page.getByRole('dialog').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
-    await page.getByLabel('Expected outcome').scrollIntoViewIfNeeded();await page.getByLabel('Expected outcome').focus();
-    const field=await page.getByLabel('Expected outcome').boundingBox(),footer=await page.locator('.modal-actions').boundingBox();
+    await page.getByRole('button',{name:'Add call template'}).focus();
+    const field=await page.getByRole('button',{name:'Add call template'}).boundingBox(),footer=await page.locator('.modal-actions').boundingBox();
     expect(field.y+field.height).toBeLessThanOrEqual(footer.y+2);
     await page.keyboard.press('Escape');
   });

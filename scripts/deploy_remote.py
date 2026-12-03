@@ -20,12 +20,13 @@ ROOT=Path(os.environ.get('CALL_STUDIO_ROOT','/srv/call-studio'))
 BACKUPS=ROOT.parent/'call-studio-backups'
 ALLOWED={'backend/app.py','backend/phone.py','backend/telephony.py','backend/migrate.py',
     'backend/requirements.txt','web/out/index.html','web/out/app.js','web/out/call-state.js',
-    'web/out/views.js','web/out/styles.css',
+    'web/out/views.js','web/out/templates.js','backend/call_templates.py','web/out/styles.css',
     'web/out/demo.html','web/out/demo.js','web/out/demo.css','web/out/fonts/ibm-plex-sans-400.ttf',
     'web/out/fonts/ibm-plex-sans-500.ttf','web/out/fonts/ibm-plex-sans-600.ttf','web/out/fonts/OFL.txt',
     'bridge_hooks.py','bridge_control.py','live_gemini_studio.py','start_api.sh','start_bridge.sh',
     'asterisk/metadata_agi.py','asterisk/extensions-call-studio.conf.example',
-    'asterisk/manager-call-studio.conf.example','scripts/healthcheck.py'}
+    'asterisk/manager-call-studio.conf.example','scripts/healthcheck.py','scripts/inject_engine_fault.py'}
+ALLOWED.update(['ai_engine/__init__.py', 'ai_engine/base.py', 'ai_engine/call_session.py', 'ai_engine/conversation.py', 'ai_engine/gemini_live.py', 'ai_engine/health.py', 'ai_engine/http_client.py', 'ai_engine/local/__init__.py', 'ai_engine/local/llm.py', 'ai_engine/local/runtime.py', 'ai_engine/local/stt.py', 'ai_engine/local/tts.py', 'ai_engine/local/vad.py', 'ai_engine/local/worker.py', 'ai_engine/local_pipeline.py', 'ai_engine/metrics.py', 'ai_engine/model_config.py', 'ai_engine/router.py', 'ai_engine/secrets.py', 'ai_engine/settings.py', 'ai_engine/summary.py', 'ai_engine/text_provider.py', 'web/out/engine-settings.js', 'assets/announcements/unavailable.wav', 'assets/announcements/transition.wav', 'assets/announcements/consent.wav'])
 
 
 def safe_path(root,name):
@@ -104,7 +105,19 @@ def start():
 
 
 def backup(manifest):
-    directory=BACKUPS/manifest['release_id'];directory.mkdir(parents=True,mode=0o700,exist_ok=False)
+    directory=BACKUPS/manifest['release_id']
+    if directory.exists():
+        # Retry the identical release after a verified source rollback. Never
+        # overwrite its rollback checkpoint or accept an unrelated backup.
+        existing=json.loads((directory/'backup.json').read_text())
+        if set(existing)!=ALLOWED:raise ValueError('Existing backup manifest is invalid')
+        for name,present in existing.items():
+            saved=safe_path(directory,name)
+            actual=hashlib.sha256(saved.read_bytes()).hexdigest() if present else None
+            if actual!=manifest.get('previous',{}).get(name):
+                raise ValueError('Existing backup does not match the approved source baseline')
+        return directory
+    directory.mkdir(parents=True,mode=0o700,exist_ok=False)
     existing={}
     for name in ALLOWED:
         source=safe_path(ROOT,name);existing[name]=source.exists()
@@ -132,6 +145,9 @@ def deploy(bundle):
     if (ROOT/'backend/requirements.txt').read_bytes()!=files['backend/requirements.txt']:
         raise RuntimeError('Dependency changes require a separately reviewed environment update')
     idle()
+    preflight_models(files)
+    if shutil.disk_usage(ROOT).free < 1_000_000_000:
+        raise RuntimeError('At least 1 GB free space is required for source/database backups')
     directory=backup(manifest)
     stopped=False
     try:
@@ -149,6 +165,26 @@ def deploy(bundle):
             restore(directory);start()
         raise
     print(json.dumps({'release_id':manifest['release_id'],'verified':True}))
+
+
+def preflight_models(files):
+    """Read-only verification of existing speech assets; never syncs model weights."""
+    manifest_path=ROOT/'models/manifest.json'
+    if not manifest_path.exists():
+        return  # Optional local speech configuration is private to the installation.
+    manifest=json.loads(manifest_path.read_text(encoding='utf-8'))
+    roots=[ROOT.parent,Path.home()/'.cache/huggingface/hub']
+    for row in manifest['files']:
+        path=Path(row['path'])
+        if not any(path.resolve().is_relative_to(root) for root in roots):
+            raise ValueError('Model manifest references an unexpected location')
+        if not path.is_file() or path.stat().st_size!=row['bytes']:
+            raise RuntimeError('Existing speech model asset is missing or changed')
+        if hashlib.sha256(path.read_bytes()).hexdigest()!=row['sha256']:
+            raise RuntimeError('Existing speech model hash does not match the reviewed manifest')
+    python=Path(manifest['speech_python'])
+    if not python.is_file():raise RuntimeError('Existing speech virtualenv is missing')
+    run([str(python),'-B','-c','import numpy,sherpa_onnx,onnxruntime'])
 
 
 if __name__=='__main__':

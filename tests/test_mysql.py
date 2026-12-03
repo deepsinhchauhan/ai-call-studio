@@ -76,3 +76,37 @@ def test_real_migration_backs_up_preserves_history_and_is_repeatable(mysql,tmp_p
         cursor.execute('SHOW COLUMNS FROM calls');assert set(COLUMNS)<={row['Field'] for row in cursor.fetchall()}
         cursor.execute('SELECT summary FROM calls WHERE id=%s',('old',));assert cursor.fetchone()['summary']=='Keep history'
         migrate(cursor.connection,tmp_path)
+
+
+def test_real_template_persistence_snapshot_and_migration_backup(mysql,monkeypatch,tmp_path):
+    monkeypatch.setattr(app,'summary_job',Mock())
+    monkeypatch.setattr(app,'AMI',lambda: type('Fake',(),{'configured':True,'originate':lambda *a:None})())
+    admin={'Authorization':'Bearer test-admin-only'};engine={'Authorization':'Bearer test-engine-only'}
+    template={'name':'Interview availability','category':'HR','objective':'Interview for {{role}}',
+              'instructions':'Ask availability.','collect_fields':'Preferred slot',
+              'variables':[{'key':'role','label':'Role','default_value':'Designer'}]}
+    with TestClient(app.app) as client:
+        created=client.post('/api/templates',headers=admin,json=template)
+        assert created.status_code==201
+        saved=created.json();template_id=saved['id']
+        assert client.get('/api/templates',headers=admin).json()[0]['id']==template_id
+        call=client.post('/api/calls',headers=admin,json={'phone_number':'9876543210','template_id':template_id,
+                        'template_revision':1,'template_variables':{}})
+        assert call.status_code==202
+        call_id=call.json()['id']
+        assert client.put('/api/templates/'+template_id,headers=admin,
+                          json={**template,'name':'Updated interview','objective':'Changed {{role}}','revision':1}).status_code==200
+        assert client.delete('/api/templates/'+template_id,headers=admin).status_code==200
+        assert client.get('/api/templates',headers=admin).json()==[]
+        detail=client.get('/api/calls/'+call_id,headers=admin).json()
+        assert detail['objective']=='Interview for Designer'
+        assert detail['call_template_name']=='Interview availability'
+        start=client.post('/internal/calls',headers=engine,json={'id':call_id,'direction':'outgoing','controls':True})
+        assert start.status_code==200 and 'Interview for Designer' in start.json()['system_instruction']
+        assert client.post('/internal/calls/'+call_id+'/finish',headers=engine,json={'status':'ended'}).status_code==200
+        saved=client.post('/api/templates',headers=admin,json=template).json()
+        with mysql() as cursor:
+            path=migrate(cursor.connection,tmp_path)
+            assert 'call_templates' in path.read_text() and 'Interview availability' in path.read_text()
+            migrate(cursor.connection,tmp_path)
+        assert client.get('/api/templates',headers=admin).json()[0]['id']==saved['id']

@@ -27,3 +27,11 @@ pytest-cache-files-*/
 playwright-report/
 test-results/
 deploy.local.json
+.secrets/
+models/*.onnx
+models/*.gguf
+models/*.safetensors
+.taste-skill/
+
+# Installation-specific audited speech paths and checksums.
+/models/manifest.json
