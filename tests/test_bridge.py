@@ -12,8 +12,8 @@ def test_new_session_keeps_telephony_uuid():
     session=uuid.uuid4()
     assert bridge_hooks.StudioCall(session).id==str(session)
     legacy=uuid.UUID('550e8400-e29b-41d4-a716-446655440000')
-    call=bridge_hooks.StudioCall(legacy)
-    assert call.id!=str(legacy) and call.direction=='incoming'
+    with pytest.raises(ValueError,match='registered per-call UUID'):
+        bridge_hooks.StudioCall(legacy)
 
 
 async def test_transcript_retry_and_finish_order(monkeypatch):
@@ -48,16 +48,17 @@ async def test_failed_transcript_delivery_marks_error(monkeypatch):
     assert call.failed and sent[-1][1]['status']=='error'
 
 
-async def test_start_timeout_still_attempts_backend_finalization(monkeypatch):
+@pytest.mark.parametrize('error',[TimeoutError('response lost'),ValueError('registration rejected')])
+async def test_failed_start_cannot_finalize_an_unclaimed_call(monkeypatch,error):
     sent=[]
     async def request(path,body):
-        if not path:raise TimeoutError('response lost after call creation')
+        if not path:raise error
         sent.append((path,body));return {}
     monkeypatch.setattr(bridge_hooks,'request',request)
     call=bridge_hooks.StudioCall(uuid.uuid4())
-    with pytest.raises(TimeoutError):await call.start()
+    with pytest.raises(type(error)):await call.start()
     await call.finish('error','bridge_error')
-    assert sent[-1][0].endswith('/finish') and sent[-1][1]['status']=='error'
+    assert sent==[] and not call.registered
 
 
 class Writer:

@@ -3,8 +3,23 @@ import asyncio
 import ipaddress
 import json
 import os
+import socket
+import threading
+from contextlib import suppress
 from urllib.parse import urlsplit
 import urllib.request
+
+MAX_SSE_LINE_BYTES = 16384
+MAX_SSE_RESPONSE_BYTES = 65536
+
+
+def close_response(response):
+    # Interrupt HTTPResponse's blocking buffered read before taking its close lock.
+    raw = getattr(getattr(response, 'fp', None), 'raw', None)
+    sock = getattr(raw, '_sock', None)
+    if sock is not None:
+        with suppress(OSError):sock.shutdown(socket.SHUT_RDWR)
+    with suppress(OSError, ValueError):response.close()
 
 
 def local_url(value=None):
@@ -52,8 +67,9 @@ class LocalLLM:
         # Blocking HTTP reading lives in a worker thread; bounded asyncio handoff.
         loop = asyncio.get_running_loop()
         queue = asyncio.Queue(maxsize=16)
-        import threading
         stop = threading.Event()
+        response_lock = threading.Lock()
+        active_response = [None]
         def produce():
             def put(item):
                 if stop.is_set() or loop.is_closed():return
@@ -71,8 +87,16 @@ class LocalLLM:
                 future.cancel()
             try:
                 with self._request(messages, True) as response:
+                    with response_lock:active_response[0] = response
                     total = 0
-                    for line in response:
+                    while not stop.is_set():
+                        # Count every wire byte, including comments and blank lines,
+                        # and enforce the cap before a whole line can be allocated.
+                        line = response.readline(min(MAX_SSE_LINE_BYTES, MAX_SSE_RESPONSE_BYTES-total)+1)
+                        if not line:break
+                        total += len(line)
+                        if len(line) > MAX_SSE_LINE_BYTES or total > MAX_SSE_RESPONSE_BYTES:
+                            raise ValueError('LLM response byte limit exceeded')
                         if stop.is_set():
                             break
                         if not line.startswith(b'data:'):
@@ -80,9 +104,6 @@ class LocalLLM:
                         payload = line[5:].strip()
                         if payload == b'[DONE]':
                             break
-                        total += len(payload)
-                        if total > 65536:
-                            raise ValueError('Local LLM output limit exceeded')
                         data = json.loads(payload)
                         choices = data.get('choices', [])
                         if choices:
@@ -92,6 +113,7 @@ class LocalLLM:
             except Exception as exc:
                 put(exc)
             finally:
+                with response_lock:active_response[0] = None
                 put(None)
         task = asyncio.create_task(asyncio.to_thread(produce))
         try:
@@ -104,7 +126,15 @@ class LocalLLM:
                 yield item
         finally:
             stop.set()
-            # Socket timeout bounds a blocked read. The worker never owns model CPU.
+            with response_lock:response = active_response[0]
+            if response is not None:
+                # close may itself wait for an I/O lock; it must not block the loop.
+                closer = asyncio.create_task(asyncio.to_thread(close_response, response))
+                try:
+                    await asyncio.wait_for(asyncio.shield(closer), .5)
+                except asyncio.TimeoutError:
+                    closer.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
+            # Connection establishment still has the configured socket timeout.
             try:
                 await asyncio.wait_for(asyncio.shield(task), .5)
             except asyncio.TimeoutError:

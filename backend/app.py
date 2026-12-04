@@ -108,7 +108,9 @@ def summary_job(call_id):
 
 def expire_pending():
     with db() as c:
-        c.execute("UPDATE calls SET status='error',ended_at=UTC_TIMESTAMP(6),summary_status='failed',hangup_reason='setup_timeout' WHERE status IN ('dialing','connecting') AND started_at < UTC_TIMESTAMP(6) - INTERVAL 90 SECOND")
+        # A lost start acknowledgement is recovered only after the hard call
+        # lifetime, allowing slow provider initialization its normal deadline.
+        c.execute("UPDATE calls SET status='error',ended_at=UTC_TIMESTAMP(6),summary_status='failed',hangup_reason='setup_timeout' WHERE (status IN ('dialing','connecting') AND started_at < UTC_TIMESTAMP(6) - INTERVAL 90 SECOND) OR (status='active' AND engine_revision=0 AND started_at < UTC_TIMESTAMP(6) - INTERVAL 300 SECOND)")
 
 async def pending_reaper():
     while True:
@@ -195,6 +197,16 @@ class Finish(BaseModel):
     consent_status:str=Field(default='unknown',pattern='^(unknown|granted|refused)$')
     transcript_delivery_failed:bool=False
 
+class MetricSummary(BaseModel):
+    model_config = {'extra': 'forbid'}
+    samples:int=Field(ge=0,le=2147483647,strict=True)
+    min:float|None=Field(default=None,allow_inf_nan=False)
+    mean:float|None=Field(default=None,allow_inf_nan=False)
+    median:float|None=Field(default=None,allow_inf_nan=False)
+    p95:float|None=Field(default=None,allow_inf_nan=False)
+    p99:float|None=Field(default=None,allow_inf_nan=False)
+    max:float|None=Field(default=None,allow_inf_nan=False)
+
 class EngineUpdate(BaseModel):
     revision:int=Field(ge=1)
     engine_mode:str=Field(pattern='^(auto|gemini_only|pipeline_only|local_only)$')
@@ -204,7 +216,7 @@ class EngineUpdate(BaseModel):
     engine_status:str=Field(pattern='^(active|transitioning|unavailable|ended)$')
     failover_reason:str|None=Field(default=None,max_length=80,pattern=r'^[a-z0-9_]+$')
     provider_switches:list[dict]=Field(default_factory=list,max_length=10)
-    engine_metrics:dict=Field(default_factory=dict)
+    engine_metrics:dict[str,MetricSummary]=Field(default_factory=dict,max_length=64)
     engine_health:dict=Field(default_factory=dict)
 
 class DeliveryUpdate(BaseModel):
@@ -494,10 +506,15 @@ async def retry(id:uuid.UUID):
 @app.post('/internal/calls',dependencies=[Depends(engine)])
 def start(s:Start):
     with db() as c:
-        c.execute("INSERT IGNORE INTO calls(id,direction,status) VALUES(%s,%s,'connecting')",(str(s.id),s.direction))
+        # The AudioSocket UUID is a one-use capability issued by authenticated
+        # telephony registration/origination, never by the unauthenticated peer.
+        if not s.controls:
+            c.execute("INSERT IGNORE INTO calls(id,direction,status) VALUES(%s,%s,'connecting')",(str(s.id),s.direction))
         c.execute('SELECT calls.*, (SELECT COALESCE(MAX(seq),0) FROM transcripts WHERE call_id=calls.id) AS last_seq FROM calls WHERE id=%s FOR UPDATE',(str(s.id),)); row=c.fetchone()
-        if row.get('hangup_requested') or row['status'] not in ('connecting','dialing','active'):
+        if not row or row.get('hangup_requested') or row['status'] not in ('connecting','dialing','active'):
             raise HTTPException(409,'Call was cancelled or ended')
+        if s.controls and (row['status'] not in ('connecting','dialing') or row.get('control_ready')):
+            raise HTTPException(409,'AudioSocket registration was already consumed')
         c.execute("UPDATE calls SET status='active',control_ready=%s WHERE id=%s",(s.controls,str(s.id)))
         if row.get('engine_fault'):c.execute('UPDATE calls SET engine_fault=NULL WHERE id=%s',(str(s.id),))
     cfg=settings()
@@ -571,7 +588,7 @@ def engine_event(id:uuid.UUID,s:EngineUpdate):
     if len(json.dumps(payload))>100000: raise HTTPException(422,'Engine metadata too large')
     with db() as c:
         c.execute("UPDATE calls SET engine_revision=%s,engine_mode=%s,initial_provider=%s,final_provider=%s,engine_status=%s,failover_reason=%s,provider_switches=%s,engine_metrics=%s,engine_health=%s WHERE id=%s AND status='active' AND engine_revision<%s",
-                  (s.revision,s.engine_mode,s.initial_provider,s.final_provider,s.engine_status,s.failover_reason,json.dumps(s.provider_switches),json.dumps(s.engine_metrics),json.dumps(s.engine_health),str(id),s.revision))
+                  (s.revision,s.engine_mode,s.initial_provider,s.final_provider,s.engine_status,s.failover_reason,json.dumps(s.provider_switches),json.dumps(payload['engine_metrics']),json.dumps(s.engine_health),str(id),s.revision))
     return {'ok':True}
 
 @app.post('/internal/calls/{id}/correction',dependencies=[Depends(engine)])

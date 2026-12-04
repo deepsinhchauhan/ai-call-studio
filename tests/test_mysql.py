@@ -38,6 +38,44 @@ def mysql(monkeypatch):
         admin.close()
 
 
+def test_real_database_socket_registration_is_required_and_single_use(mysql,monkeypatch):
+    import json
+    monkeypatch.setattr(app,'summary_job',Mock())
+    engine={'Authorization':'Bearer test-engine-only'};admin={'Authorization':'Bearer test-admin-only'}
+    call_id=str(uuid.uuid4())
+    body={'id':call_id,'direction':'unknown','controls':True}
+    with TestClient(app.app) as client:
+        assert client.post('/internal/calls',headers=engine,json=body).status_code==409
+        with mysql() as cursor:
+            cursor.execute('SELECT COUNT(*) AS n FROM calls WHERE id=%s',(call_id,))
+            assert cursor.fetchone()['n']==0
+        assert client.post('/internal/telephony',headers=engine,json={
+            'id':call_id,'direction':'incoming','phone_raw':None,
+            'asterisk_channel':'PJSIP/dummy','telephony_uniqueid':'dummy-call'}).status_code==200
+        assert client.post('/internal/calls',headers=engine,json=body).status_code==200
+        assert client.post('/internal/calls',headers=engine,json=body).status_code==409
+        metrics={'revision':1,'engine_mode':'auto','engine_config':app.EngineSettings().model_dump(),
+                 'engine_status':'active','engine_metrics':{'latency':{'samples':'<span>marker</span>'}}}
+        assert client.post(f'/internal/calls/{call_id}/engine',headers=engine,json=metrics).status_code==422
+        metrics['engine_metrics']={'latency':{'samples':2,'mean':1,'p95':1}}
+        assert client.post(f'/internal/calls/{call_id}/engine',headers=engine,json=metrics).status_code==200
+        detail=client.get('/api/calls/'+call_id,headers=admin).json()
+        stored=detail['engine_metrics']
+        assert (json.loads(stored) if isinstance(stored,str) else stored)['latency']['samples']==2
+        assert detail['status']=='active' and detail['control_ready']==1
+        assert client.post(f'/internal/calls/{call_id}/finish',headers=engine,json={'status':'ended'}).status_code==200
+        assert client.post('/internal/calls',headers=engine,json=body).status_code==409
+        orphan,initializing=str(uuid.uuid4()),str(uuid.uuid4())
+        with mysql() as cursor:
+            for identifier,seconds in [(orphan,301),(initializing,100)]:
+                cursor.execute("INSERT INTO calls(id,direction,status,started_at) VALUES(%s,'incoming','active',UTC_TIMESTAMP(6) - INTERVAL %s SECOND)",(identifier,seconds))
+        app.expire_pending()
+        with mysql() as cursor:
+            cursor.execute('SELECT id,status FROM calls WHERE id IN (%s,%s)',(orphan,initializing))
+            states={row['id']:row['status'] for row in cursor.fetchall()}
+        assert states=={orphan:'error',initializing:'active'}
+
+
 def test_real_database_call_lifecycle(mysql,monkeypatch):
     monkeypatch.setattr(app,'summary_job',Mock())
     monkeypatch.setattr(app,'AMI',lambda: type('Fake',(),{'configured':True,'originate':lambda *a:None})())

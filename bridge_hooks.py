@@ -13,11 +13,15 @@ async def request(path,body):
 class StudioCall:
     def __init__(self, original_uuid):
         legacy=str(original_uuid) in {'550e8400-e29b-41d4-a716-446655440000','550e8400-e29b-41d4-a716-446655440001'}
-        self.id=str(uuid.uuid4()) if legacy else str(original_uuid)
-        self.direction={'550e8400-e29b-41d4-a716-446655440000':'incoming','550e8400-e29b-41d4-a716-446655440001':'outgoing'}.get(str(original_uuid),'unknown')
+        if legacy:
+            raise ValueError('AudioSocket requires a registered per-call UUID from metadata AGI')
+        self.id=str(uuid.UUID(str(original_uuid)))
+        self.direction='unknown'
+        self.registered=False
         self.started=time.monotonic(); self.seq=0; self.queue=asyncio.Queue(maxsize=2000); self.task=None; self.failed=False
     async def start(self):
         cfg=await request('',{'id':self.id,'direction':self.direction,'controls':True})
+        self.registered=True
         self.seq=cfg.get('call',{}).get('last_seq',0)
         self.started-=cfg.get('call',{}).get('elapsed_seconds',0)
         self.task=asyncio.create_task(self.upload())
@@ -61,6 +65,8 @@ class StudioCall:
     async def control(self):
         return await request('/'+self.id+'/control',None)
     async def finish(self,status,hangup_reason='remote_hangup',consent_status='unknown'):
+        # A rejected/uncertain handshake must not finalize somebody else's call.
+        if not self.registered:return
         if self.task is not None:
             try:
                 await asyncio.wait_for(self.queue.put(None),timeout=1)

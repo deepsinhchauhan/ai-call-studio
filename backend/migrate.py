@@ -64,16 +64,16 @@ def connect_admin(socket_path):
 
 def migrate(connection, backup_dir):
     backup_dir = Path(backup_dir)
-    backup_dir.mkdir(parents=True, exist_ok=True)
+    backup_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = backup_dir / ('callstudio-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ') + '.jsonl')
     with connection.cursor() as cursor:
         cursor.execute("SELECT COUNT(*) AS n FROM calls WHERE status IN ('active','dialing','connecting')")
         if cursor.fetchone()['n']:
             raise RuntimeError('A call is active; migration refused')
         # This backup contains private history; it stays outside Git and the release.
-        with path.open('x', encoding='utf-8') as out:
+        with open(path, 'x', encoding='utf-8',
+                  opener=lambda name, flags: os.open(name, flags, 0o600)) as out:
             try:
-                path.chmod(0o600)
                 cursor.execute("SHOW TABLES LIKE 'call_templates'")
                 template_tables=('call_templates',) if cursor.fetchone() else ()
                 for table in ('calls', 'transcripts', 'settings')+template_tables:

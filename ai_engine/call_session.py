@@ -243,8 +243,11 @@ class CallSession:
             if self.router:
                 await self.router.close()
                 with suppress(Exception): await self.router.publish('ended')
-            if self.state and not self.settings.warm_local:
-                await self.speech.close()
+            if self.state:
+                if self.settings.warm_local:
+                    await self.speech.cancel_pending()
+                else:
+                    await self.speech.close()
             self.clear_playback(); self.writer.close()
             with suppress(ConnectionError): await self.writer.wait_closed()
             if self.studio: await self.studio.finish(self.call_status,self.reason,self.state.consent if self.state else 'unknown')

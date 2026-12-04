@@ -440,6 +440,7 @@ deploy.example.json       Placeholder deployment target
 - Keep environment files, private keys, database dumps, call exports, recordings, backups and operational reports outside version control.
 - Keep API, AudioSocket, database and AMI listeners restricted appropriately. Expose the dashboard only through a reviewed authenticated HTTPS deployment.
 - Keep dashboard and engine credentials separate; never use the Gemini key as the dashboard password.
+- AudioSocket requires a registered, single-use per-call UUID. Install the correlated metadata AGI/dialplan before restoring call traffic; legacy fixed UUIDs are rejected. See the [deployment guide](docs/DEPLOYMENT.md).
 - The frontend holds its credential in memory, not persistent browser storage. This is shared-password authentication, not a multi-user identity or role system.
 - Call records, transcripts, summaries and instructions are stored in MySQL. The application does not store audio recordings.
 - Deleting a record does not remove previous exports, protected backups or data retained by an external provider.

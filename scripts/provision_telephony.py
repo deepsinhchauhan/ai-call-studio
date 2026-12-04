@@ -37,6 +37,17 @@ def command(args):
     return subprocess.check_output(args,text=True,timeout=20)
 
 
+def write_credentials(path, contents, group_id):
+    # Private from the first open, including when the caller's umask is 022.
+    # Exclusive creation also refuses an existing file or symlink.
+    with open(path, 'x', encoding='utf-8',
+              opener=lambda name, flags: os.open(name, flags, 0o600)) as output:
+        os.fchown(output.fileno(), 0, group_id)
+        output.write(contents)
+        output.flush()
+        os.fchmod(output.fileno(), 0o640)
+
+
 def apply():
     import grp
     import pwd
@@ -71,14 +82,11 @@ def apply():
     paths=[existing/'ami.env',existing/'agi.env',manager_include,Path('/usr/local/lib/call-studio/metadata_agi.py')]
     try:
         existing.mkdir(mode=0o755,exist_ok=True)
-        (existing/'ami.env').write_text('AMI_USERNAME=callstudio\nAMI_PASSWORD='+password+'\nAMI_PORT=5038\n')
-        os.chown(existing/'ami.env',0,ubuntu_gid);os.chmod(existing/'ami.env',0o640)
-        (existing/'agi.env').write_text('ENGINE_TOKEN='+token+'\n')
-        os.chown(existing/'agi.env',0,asterisk_gid);os.chmod(existing/'agi.env',0o640)
+        write_credentials(existing/'ami.env','AMI_USERNAME=callstudio\nAMI_PASSWORD='+password+'\nAMI_PORT=5038\n',ubuntu_gid)
+        write_credentials(existing/'agi.env','ENGINE_TOKEN='+token+'\n',asterisk_gid)
         installed=paths[-1];installed.parent.mkdir(mode=0o755,parents=True,exist_ok=True)
         shutil.copyfile(ROOT/'asterisk/metadata_agi.py',installed);os.chmod(installed,0o755)
-        manager_include.write_text((ROOT/'asterisk/manager-call-studio.conf.example').read_text().replace('REPLACE_WITH_SEPARATE_RANDOM_AMI_PASSWORD',password))
-        os.chown(manager_include,0,asterisk_gid);os.chmod(manager_include,0o640)
+        write_credentials(manager_include,(ROOT/'asterisk/manager-call-studio.conf.example').read_text().replace('REPLACE_WITH_SEPARATE_RANDOM_AMI_PASSWORD',password),asterisk_gid)
         text=manager.read_text();line='#include "manager-call-studio.conf"'
         if line not in text:manager.write_text(text.rstrip()+'\n'+line+'\n')
         extensions.write_text(changed)

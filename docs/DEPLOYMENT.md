@@ -25,6 +25,8 @@ Migrations use existing local OS-root MySQL socket authentication and verify tha
 
 ## One-time telephony setup
 
+The bridge requires a fresh per-call UUID registered by the authenticated metadata AGI or outgoing-call API. A registration is consumed by one bridge start; unknown UUIDs, replays and the old fixed UUID dialplan fail closed. Verify the metadata AGI and correlated dialplan are installed before restoring call traffic after this security update. For an older installation, coordinate the source rollout and the separately approved setup below within the maintenance window. Existing configured installations should not rerun one-time provisioning. The New Call button remains hidden until AMI is configured.
+
 After reviewing the Asterisk templates and obtaining approval:
 
 ```powershell

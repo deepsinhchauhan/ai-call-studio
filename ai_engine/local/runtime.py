@@ -9,14 +9,19 @@ from ..health import Category, ProviderFailure
 
 
 class SpeechWorker:
+    request_timeout = 25
+    load_timeout = 40
+
     def __init__(self):
         self.process = None
         self.lock = asyncio.Lock()
         self.loaded = False
         self.pending = set()
 
-    async def _request(self, body):
-        async with self.lock:
+    async def _request(self, body, started):
+        # The deadline includes lock waiting as well as the worker response.
+        async with asyncio.timeout(self.load_timeout if body['op'] == 'load' else self.request_timeout), self.lock:
+            started.set()
             if self.process is None or self.process.returncode is not None:
                 if body['op'] != 'load':
                     raise ProviderFailure(Category.LOCAL)
@@ -32,7 +37,7 @@ class SpeechWorker:
             try:
                 self.process.stdin.write((json.dumps(body, ensure_ascii=False)+'\n').encode())
                 await self.process.stdin.drain()
-                line = await asyncio.wait_for(self.process.stdout.readline(), 40 if body['op']=='load' else 25)
+                line = await self.process.stdout.readline()
                 result = json.loads(line)
                 if 'error' in result:
                     raise ProviderFailure(Category.LOCAL)
@@ -42,15 +47,22 @@ class SpeechWorker:
                 raise
 
     async def request(self, body):
-        # Cancellation discards the result, but does not overlap non-cancellable CPU inference.
-        task = asyncio.create_task(self._request(body))
+        # Running native inference stays serialized; cancelled queued work is dropped.
+        started = asyncio.Event()
+        task = asyncio.create_task(self._request(body, started))
         self.pending.add(task)
         def done(t):
             self.pending.discard(t)
             if not t.cancelled():
                 t.exception()
         task.add_done_callback(done)
-        return await asyncio.shield(task)
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if not started.is_set():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            raise
 
     async def load(self):
         if not self.loaded:
@@ -74,6 +86,10 @@ class SpeechWorker:
                 process.kill()
             await process.wait()
         if asyncio.current_task() not in self.pending:
-            pending=tuple(self.pending)
-            for task in pending: task.cancel()
-            await asyncio.gather(*pending,return_exceptions=True)
+            await self.cancel_pending()
+
+    async def cancel_pending(self):
+        """End a call's outstanding work, retaining an idle warmed model only."""
+        pending=tuple(task for task in self.pending if task is not asyncio.current_task())
+        for task in pending:task.cancel()
+        await asyncio.gather(*pending,return_exceptions=True)

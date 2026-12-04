@@ -143,6 +143,23 @@ def test_engine_events_are_idempotent_and_not_transcript(database):
     assert 'engine_revision<' in cursor.queries[0][0] and 'transcripts' not in cursor.queries[0][0]
 
 
+@pytest.mark.parametrize('samples',['<span id="metric-marker">marker</span>','3',True,-1,2147483648,{}])
+def test_engine_rejects_non_numeric_or_invalid_metric_counts(samples):
+    body={'revision':1,'engine_mode':'auto','engine_config':EngineSettings().model_dump(),
+          'engine_status':'active','engine_metrics':{'latency':{'samples':samples,'mean':1,'p95':1}}}
+    assert client.post(f'/internal/calls/{ID}/engine',headers=ENGINE,json=body).status_code==422
+
+
+def test_engine_accepts_and_serializes_numeric_metric_records(database):
+    import json
+    c=Cursor();database(c)
+    body={'revision':1,'engine_mode':'auto','engine_config':EngineSettings().model_dump(),
+          'engine_status':'active','engine_metrics':{'latency':{'samples':3,'mean':1.5,'p95':2}}}
+    assert client.post(f'/internal/calls/{ID}/engine',headers=ENGINE,json=body).status_code==200
+    metrics=json.loads(c.queries[0][1][7])
+    assert metrics['latency']['samples']==3 and metrics['latency']['mean']==1.5
+
+
 @pytest.mark.parametrize('changes',[{'max_call_seconds':301},{'silence_warning_seconds':30,'silence_hangup_seconds':20},{'fallback_provider':'missing'},{'secondary_provider':'groq'}])
 def test_invalid_preferences_are_rejected(changes):
     with pytest.raises(ValueError):EngineSettings(**changes)

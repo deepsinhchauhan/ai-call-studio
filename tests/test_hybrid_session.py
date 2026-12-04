@@ -38,7 +38,7 @@ class Studio:
 def session(studio):
     reader=asyncio.StreamReader();writer=Writer()
     reader.feed_data(struct.pack('!BH',1,16)+uuid.UUID(studio.id).bytes)
-    speech=SimpleNamespace(close=AsyncMock())
+    speech=SimpleNamespace(close=AsyncMock(),cancel_pending=AsyncMock())
     return module.CallSession(reader,writer,lambda _:studio,speech,HealthManager(),Mock(side_effect=AssertionError('No actual Gemini'))),reader,writer
 
 

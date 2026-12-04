@@ -167,3 +167,31 @@ def test_stale_pending_attempts_have_a_bounded_lifetime(database):
     c=Cursor();database(c);app.expire_pending()
     assert "status IN ('dialing','connecting')" in c.queries[0][0]
     assert 'INTERVAL 90 SECOND' in c.queries[0][0]
+    assert "status='active' AND engine_revision=0" in c.queries[0][0]
+
+
+def test_socket_cannot_create_an_unregistered_call(database):
+    c=Cursor(None);database(c)
+    response=client.post('/internal/calls',headers=ENGINE,json={'id':ID,'direction':'unknown','controls':True})
+    assert response.status_code==409
+    assert len(c.queries)==1 and c.queries[0][0].startswith('SELECT')
+
+
+@pytest.mark.parametrize('row',[{'status':'active','control_ready':0},
+                              {'status':'active','control_ready':1},
+                              {'status':'connecting','control_ready':1}])
+def test_socket_registration_is_single_use(database,row):
+    c=Cursor(row);database(c)
+    assert client.post('/internal/calls',headers=ENGINE,json={'id':ID,'direction':'unknown','controls':True}).status_code==409
+    assert not any(q.startswith(('INSERT','UPDATE')) for q,_ in c.queries)
+
+
+@pytest.mark.parametrize('status',['connecting','dialing'])
+def test_registered_socket_claim_is_locked_and_atomic(database,monkeypatch,status):
+    c=Cursor({'status':status,'control_ready':0,'direction':'incoming'})
+    database(c,Cursor())
+    monkeypatch.setattr(app,'settings',lambda:{'system_instruction':'Test','greeting':'Hello','language':'Hindi'})
+    result=client.post('/internal/calls',headers=ENGINE,json={'id':ID,'direction':'unknown','controls':True})
+    assert result.status_code==200 and result.json()['call']['direction']=='incoming'
+    assert c.queries[0][0].endswith('FOR UPDATE')
+    assert c.queries[1][1]==(True,ID)
