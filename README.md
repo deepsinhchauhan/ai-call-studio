@@ -4,13 +4,14 @@ A calling workspace for reviewing conversations, configuring an AI assistant and
 
 AI Call Studio brings caller metadata, live transcripts, summaries and call controls into one interface. The phone gateway remains a separate dependency; this repository contains the application and its integration code.
 
-Configurable routing and fallback adapters are included. See [hybrid architecture and remaining validation limits](#hybrid-architecture-work-in-progress). The default for calls and summaries is Gemini 3.8 Live; other supported models can be selected explicitly.
+Hybrid routing is implemented: Gemini Live is the primary call engine in Auto mode, with local speech recognition and synthesis around a configured LLM provider such as Groq as the fallback. Self-hosted LLM reasoning is supported as a separate local-only option. See [engine modes](#engine-modes) and [provider setup](#configure-engines-and-llm-providers).
 
 ## Contents
 
 - [Capabilities](#capabilities)
 - [Architecture](#architecture)
-- [Hybrid architecture: work in progress](#hybrid-architecture-work-in-progress)
+- [Speech pipeline and failover](#speech-pipeline-and-failover)
+- [Engine modes](#engine-modes)
 - [Call flows](#call-flows)
 - [Quick start](#quick-start)
 - [Using the dashboard](#using-the-dashboard)
@@ -36,7 +37,9 @@ Configurable routing and fallback adapters are included. See [hybrid architectur
 | Call templates | Reusable HR, sales and custom instructions; changing fields, editing, duplication and confirmed deletion. |
 | Call termination | Dashboard hangup, assistant-requested completion, consent refusal and an Asterisk duration limit. Silence detection is optional. |
 | Gateway status | **Phone connected** / **Phone offline**, based on the fixed Asterisk endpoint. Failed checks show an unavailable state. |
-| Agent settings | Language, system instructions and greeting preview. A successful save returns to the originating view. |
+| Agent settings | Instructions, language, greeting, engine modes, call/summary models, LLM profiles, protected keys, connection tests and timeout controls. |
+| Engine routing | Gemini Live primary, local speech with a configured LLM provider, optional second fallback and self-hosted local-only mode. |
+| Engine history | First/final provider, switches, failure reasons and measured response timings within each call. |
 | Responsive UI | Desktop list/detail view, mobile navigation drawer and a single-pane conversation flow. |
 | Safe demo | Fictional calls and simulated controls on a separate page; no API connection or real dialing. |
 
@@ -44,65 +47,90 @@ Configurable routing and fallback adapters are included. See [hybrid architectur
 
 ### Current implementation
 
-![Current AI Call Studio call path: Voice SIP Agent to Asterisk and AudioSocket, through Gemini 3.8 Live, with a unified FastAPI and MySQL dashboard.](docs/diagrams/current-architecture.svg)
+![Implemented AI Call Studio architecture: a shared AudioSocket session routes to Gemini Live or a local STT, configured LLM provider and local TTS pipeline; both feed one dashboard and separate post-call summary routing.](docs/diagrams/current-architecture.svg)
 
-The current release uses the Gemini live bridge directly. Summary requests run separately after a call ends.
+The bridge implements **hybrid call routing**. In the default **Auto** mode it tries Gemini Live first, then the configured speech pipeline when the primary engine is unavailable. The default fallback profile is **Groq**, with a model and API key selected by the operator. Additional OpenAI-compatible providers and an optional second fallback profile are supported.
+
+The speech pipeline is **Indic Lekhan INT8 STT → selected LLM provider → Indic Tiny TTS**. STT and TTS run on the server; Groq or another configured HTTPS API handles reasoning. A separate self-hosted LLM profile supports fully local reasoning when that server and its model are installed.
 
 <details>
 <summary>Technical component diagram</summary>
 
 ```mermaid
 flowchart LR
-    Browser[Dashboard] -->|Authenticated HTTP| API[FastAPI]
-    API --> DB[(MySQL)]
-    API -->|Restricted AMI| PBX[Asterisk]
-    Phone[External SIP gateway] <-->|SIP / SRTP| PBX
-    PBX <-->|AudioSocket| Bridge[Python audio bridge]
-    PBX -->|Metadata AGI| API
-    Bridge -->|Internal authenticated events| API
-    Bridge <-->|Realtime audio| Live[Gemini Live]
-    API -->|Completed transcript| Summary[Gemini summary model]
+    Browser["Dashboard and Agent settings"] <-->|"Authenticated HTTP"| API["FastAPI"]
+    API <--> DB[("MySQL")]
+    API -->|"Restricted AMI"| PBX["Asterisk"]
+    Phone["External SIP gateway"] <-->|"SIP / SRTP"| PBX
+    PBX -->|"Metadata AGI registration"| API
+    PBX <-->|"AudioSocket and per-call UUID"| Session["CallSession and shared conversation"]
+    Session -->|"Claim registered UUID; events and controls"| API
+    Session <--> Router["EngineRouter: health, retries and failover"]
+    Router <-->|"Primary in Auto mode"| Live["Gemini Live: native speech"]
+    Router <-->|"Configured fallback or pipeline mode"| Pipeline["Local STT / LLM provider / local TTS"]
+    Pipeline <-->|"Text reasoning"| Provider["Groq or compatible HTTPS LLM API"]
+    Pipeline <-->|"Optional local profile"| Local["Self-hosted loopback LLM"]
+    API -->|"After call; saved summary policy"| Summary["Summary router"]
+    Summary --> GeminiSummary["Selected Gemini summary model"]
+    Summary --> TextSummary["Configured LLM profiles"]
 ```
 
 </details>
 
-The backend owns application records and per-call instructions. Asterisk owns SIP routing and channel lifecycle. The bridge converts telephone audio for the live model and delivers transcript events to the backend. A correlated session UUID connects metadata, audio and dashboard controls to the same call.
+FastAPI owns records, templates, instructions, settings and protected provider credentials. Asterisk owns SIP routing and channels. `CallSession` owns the AudioSocket connection, playback, consent and termination; `EngineRouter` selects one active engine and retains the same conversation when providers change. MySQL and the dashboard receive ordered transcripts, delivery state, provider history and timing metrics from either path.
 
-The frontend is plain HTML, CSS and JavaScript. Node.js is used for tests; production serves the static files directly from FastAPI.
+### Speech pipeline and failover
 
-### Hybrid architecture: work in progress
+![Implemented hybrid engine flow: Gemini Live is primary in Auto mode; the alternate pipeline uses Indic Lekhan INT8 speech recognition, Groq or another configured LLM provider, and Indic Tiny speech synthesis, with an optional self-hosted LLM profile.](docs/diagrams/hybrid-architecture.svg)
 
-![Hybrid architecture work in progress: a shared call input feeds an intelligent router, with Gemini 3.8 Live as the primary engine and a self-hosted STT, LLM and TTS fallback, both connected to AI Call Studio. Routing adapters are included in source; complete local fallback acceptance is still work in progress.](docs/diagrams/hybrid-architecture.svg)
-
-**Work in progress.** Routing adapters, provider configuration and the local speech pipeline are included in this source. Gemini Live remains the preferred call path. Complete real-call fallback acceptance and fully offline reasoning remain unverified; configure and test an available reasoning provider before relying on fallback.
-
-| Block | Intended responsibility |
+| Component | Implemented behavior |
 | --- | --- |
-| Shared call input | Keep the Voice SIP Agent → Asterisk → AudioSocket entry path. |
-| Intelligent AI engine router | Monitor engine health, preserve conversation context and select an available engine. |
-| Primary engine | Use Gemini 3.8 Live for native speech-to-speech interaction. |
-| Local fallback | Explore Indic Lekhan INT8 STT → a local conversational LLM → Indic Tiny TTS for local inference without an external AI API. |
-| Unified AI Call Studio | Keep transcripts, history, summaries and controls behind a common application interface. |
+| Shared call session | One registered call UUID, AudioSocket connection, objective, instructions, greeting, consent state and duration budget. |
+| Engine router | Bounded retries, health/circuit tracking, provider selection, fallback and an optional second profile. |
+| Gemini adapter | Native bidirectional audio, transcription, consent and end-call tools through the selected Gemini Live model. |
+| Local speech pipeline | Indic Lekhan INT8 transcription, streamed structured LLM actions, and Indic Tiny TTS playback. The current local speech adapters are Hindi-focused. |
+| Reasoning provider | Groq or another configured OpenAI-compatible HTTPS API; a separate loopback profile connects to a self-hosted LLM. |
+| Conversation recovery | Bounded history and recent audio carry over; interrupted/generated assistant text is distinguished from transmitted playback, and partial caller text can be corrected. |
+| Failure handling | Stop the failed provider, clear stale playback, retain the call context and try the next allowed profile. Exhausted providers lead to an unavailable state and controlled hangup. |
+| Unified dashboard | Current engine, first/final provider, switch reasons, measured timings, transcripts, summaries and call controls. |
 
-The local model names identify the integration targets for this work. Model/runtime compatibility, conversation recovery and summary handling during failover require validation for each deployment. The preserved legacy bridge in `fallback/` is not this self-hosted fallback.
+During failover the telephone session stays with the bridge. A transition announcement may play while the replacement engine starts; the greeting, consent refusal and original call deadline are retained. Model quality, voice and recovery latency depend on the configured providers and installed speech assets.
 
-The diagrams are editable SVGs with no external assets. Regenerate them with `python scripts/render_architecture.py`.
+Groq/API reasoning uses an external service. To keep reasoning local, configure a self-hosted LLM and choose `local_only`. Model weights, speech runtimes and working credentials are deployment prerequisites; the repository supplies adapters and configuration, without installing models automatically. The preserved `fallback/live_gemini.py` is a legacy bridge and is separate from this pipeline.
+
+### Engine modes
+
+| Mode | Call routing |
+| --- | --- |
+| `auto` — default | Gemini Live → configured fallback pipeline → optional second profile → controlled hangup if unavailable. |
+| `gemini_only` | Use the selected Gemini Live model for calls. |
+| `pipeline_only` | Start with local STT/TTS and the selected LLM profile; optionally try the second profile. |
+| `local_only` | Local STT → self-hosted loopback LLM → local TTS. Call and summary reasoning remain local. |
+
+The SVGs are generated from `scripts/render_architecture.py`. Regenerate both with `python scripts/render_architecture.py`; they use no external images or fonts.
 
 ### Call lifecycle
 
-1. An incoming SIP call or dashboard origination creates a correlated call session.
-2. The metadata AGI supplies available caller identity and channel information.
-3. The audio bridge loads the assistant configuration and any per-call instructions.
-4. Transcript events arrive while the conversation is active.
-5. Hangup finalizes the call, after which the backend attempts summary generation.
+1. Authenticated metadata AGI registration or dashboard origination creates a fresh per-call UUID.
+2. The bridge claims that pending registration once and loads the saved per-call configuration.
+3. The selected engine handles audio; the router can replace an unavailable engine within the same session.
+4. Ordered transcripts, delivery updates, provider switches and timing metrics reach FastAPI and MySQL.
+5. Hangup drains or discards pending playback as appropriate, ends provider work and finalizes the call.
+6. A separate summary policy processes the completed transcript. Pending summaries defer while another call is active.
 
-Provider failures are represented as failed or unavailable states. A successful HTTP health check does not prove that a real cellular call, audio path or summary request will succeed.
+### Post-call summaries
+
+Calls and summaries have separate model selectors. The dashboard defaults both Gemini selectors to `gemini-3.8-live`; supported alternatives can be selected explicitly. Live summaries use native output transcription, while an explicitly selected text model uses text generation.
+
+Summary policy supports `auto`, `call_pipeline`, `local_only` and `disabled`. With default Auto settings, Gemini summary generation can fall back to the configured LLM profiles. Pipeline summaries use the selected text provider; local-only call mode keeps summaries local. Missing or incomplete output is recorded as failed or pending.
+
+These paths are implemented in source and covered by local regression tests. Each installation still needs its configured provider/model access, speech assets and consenting real-call acceptance check.
 
 ## Call flows
 
 ### Incoming call
 
-The gateway supplies the call; Asterisk registers its identity before connecting the audio bridge. The same session UUID is used for metadata, transcript events and finalization.
+Asterisk registers caller/channel metadata before opening AudioSocket. The bridge claims the registered UUID and uses that same identity for transcripts, provider changes, controls and finalization.
 
 <details>
 <summary>Detailed incoming-call sequence</summary>
@@ -112,39 +140,51 @@ sequenceDiagram
     autonumber
     participant Phone as Phone SIP gateway
     participant PBX as Asterisk and metadata AGI
-    participant API as FastAPI
-    participant Bridge as Audio bridge
-    participant AI as Gemini APIs
+    participant API as FastAPI and MySQL
+    participant Bridge as CallSession and EngineRouter
+    participant Gemini as Gemini Live
+    participant Pipeline as Local STT + LLM provider + local TTS
 
-    Phone->>PBX: Incoming SIP call with available caller identity
-    PBX->>API: Register metadata and correlated session UUID
-    API-->>PBX: Accept metadata registration
-    PBX->>Bridge: Open AudioSocket with session UUID
-    Bridge->>API: Start session and load saved instructions
-    API-->>Bridge: Greeting, language and assistant instructions
+    Phone->>PBX: Incoming SIP call and available identity
+    PBX->>API: Register fresh call UUID and channel metadata
+    PBX->>Bridge: Open AudioSocket with registered UUID
+    Bridge->>API: Claim pending call once and load configuration
+    API-->>Bridge: Instructions, engine profiles and saved settings
+    opt Verified pre-AI keypad gate is enabled
+        Bridge-->>Phone: Local announcement and keypad choice
+    end
+    alt Auto or Gemini-only call path
+        Bridge->>Gemini: Connect selected Live model
+        Gemini-->>Bridge: Native audio, transcripts and call tools
+    else Pipeline-only or local-only call path
+        Bridge->>Pipeline: Open configured speech and reasoning path
+        Pipeline-->>Bridge: Synthesized audio and transcript events
+    end
     loop While the call is active
         Phone->>PBX: Caller audio
         PBX->>Bridge: Telephone audio frames
-        Bridge->>AI: Resampled realtime audio
-        AI-->>Bridge: Assistant audio and transcription
+        Note over Bridge,Pipeline: One active engine processes audio and responds
         Bridge-->>PBX: Telephone audio frames
         PBX-->>Phone: Assistant audio
-        Bridge->>API: Ordered transcript events
+        Bridge->>API: Ordered transcript, delivery and engine updates
     end
-    Note over Phone,Bridge: Caller hangup or the termination flow ends the session
-    Bridge->>API: Finalize call and flush pending transcript events
-    API->>AI: Request a summary of the completed transcript
-    AI-->>API: Summary result or provider error
-    Note over API: Persist summary or mark summary generation failed
+    opt Current engine fails and another profile is allowed
+        Bridge->>Bridge: Stop provider and retain context, consent and deadline
+        Bridge->>Pipeline: Start next profile and recover bounded context/audio
+        Pipeline-->>Bridge: Continue the same call
+    end
+    Bridge->>API: Flush events and finalize the call
+    API->>API: Run saved post-call summary policy
+    Note over API,Pipeline: Summary routing uses Gemini or allowed LLM profiles
 ```
 
 </details>
 
-Audio frames and metadata take different paths. The bridge performs format conversion; the backend stores records and requests the summary. AI disclosure is prompt-driven, not a pre-provider consent gate.
+Gemini handles speech natively. The alternative path transcribes locally, sends text/context to the selected reasoning provider and synthesizes the response locally. Audio format conversion and playback stay in the bridge; records and summary scheduling stay in FastAPI.
 
 ### Outgoing call
 
-The dashboard submits the recipient, selected template and per-call values to the backend. The backend resolves the saved instructions before starting the call. Only the backend talks to AMI; the browser never receives AMI credentials.
+The dashboard submits the recipient, selected template and per-call values. The backend resolves and saves the instructions before requesting an AMI origination. Only the backend uses AMI credentials.
 
 <details>
 <summary>Detailed outgoing-call sequence</summary>
@@ -157,26 +197,25 @@ sequenceDiagram
     participant DB as MySQL
     participant PBX as Asterisk
     participant Phone as Phone SIP gateway
-    participant Bridge as Audio bridge
+    participant Bridge as CallSession and EngineRouter
 
     UI->>API: Submit recipient, template and per-call values
     API->>API: Authenticate and validate destination
-    API->>DB: Load saved template
-    API->>API: Check revision and resolve instructions
-    API->>DB: Reserve call and store per-call instructions
-    Note over API,DB: Reject overlapping call attempts
-    API->>PBX: AMI Originate with correlated session UUID
+    API->>DB: Load template, check revision and reserve call
+    Note over API,DB: Store resolved instructions and reject overlapping attempts
+    API->>PBX: AMI Originate with correlated call UUID
     API-->>UI: Return requested call ID
     PBX->>Phone: SIP call using X-VSA-Dial
     alt Gateway answers
         PBX->>API: Register channel metadata through AGI
         PBX->>Bridge: Open AudioSocket with the same UUID
-        Bridge->>API: Load this session's instructions
-        API-->>Bridge: Per-call objective and assistant configuration
-        Note over Phone,Bridge: Realtime conversation<br/>uses the shared media flow
+        Bridge->>API: Claim registration and load this call's settings
+        API-->>Bridge: Objective, instructions and engine profiles
+        Note over Phone,Bridge: Use selected Gemini or LLM-provider speech pipeline
+        Note over Bridge: Allowed failover retains this call's context and deadline
         loop Dashboard polling
-            UI->>API: Read call state and transcript
-            API-->>UI: Updated conversation
+            UI->>API: Read call, transcript and engine history
+            API-->>UI: Updated conversation and provider state
         end
     else Busy, unanswered or unavailable
         PBX->>API: Report attempt completion through AGI
@@ -186,7 +225,7 @@ sequenceDiagram
 
 </details>
 
-A queued request is not a confirmed answered call. Busy, unanswered and gateway failures remain visible as call outcomes.
+A queued origination is not a confirmed answered call. Busy, unanswered and gateway failures remain visible as call outcomes.
 
 ## Quick start
 
@@ -199,7 +238,7 @@ The supplied local development scripts target **Windows PowerShell**:
 - Installed MySQL Server 8.x binaries.
 - Chrome, or another Chromium browser configured for Playwright.
 
-Linux is the runtime target for Asterisk and the production services. A real call additionally requires a working SIP gateway, reviewed Asterisk configuration and valid Gemini credentials with access to the configured models.
+Linux is the runtime target for Asterisk and the call services. A real call requires a working SIP gateway, reviewed Asterisk configuration, and the assets and credentials for its selected engine. Gemini mode needs model access; the speech pipeline needs installed STT/TTS assets plus its configured external or self-hosted LLM.
 
 ### Start locally
 
@@ -278,22 +317,44 @@ Use **End call** for an eligible active or dialing session. Hangup targets the c
 
 ## Configuration
 
-Use `.env.example` as a reference. Local development uses generated `.env.local`; production uses its own environment and protected integration files. Never replace an existing production environment with the example or local development credentials.
+Use `.env.example` as a reference. Development uses generated `.env.local`; each production installation keeps its own environment, speech paths and protected integration files.
+
+### Configure engines and LLM providers
+
+Open **Agent settings** to choose the call mode, Gemini Live model, first fallback profile and optional second profile. Each LLM profile has its own provider name, compatible base URL, model and write-only API key. Groq is supplied as a profile; select a model available to your account and save its key before relying on it. Two models at one service can use separate profiles.
+
+1. Configure the local STT/TTS runtime and existing model assets on the call server.
+2. Choose Groq or add another OpenAI-compatible HTTPS profile, then select its model and API key.
+3. Test the configured provider/model. Model discovery and connection tests contact that provider and may use API quota.
+4. Select `auto` for Gemini-first routing, or `pipeline_only` to start directly with local speech and the selected LLM provider.
+5. For `local_only`, configure a self-hosted loopback LLM with an installed conversational model.
+
+Settings also expose local voice, warm-worker preference, retry/connection limits, LLM timeout, maximum call duration and separate summary model/policy. Keys are held in a protected server-side store bound to the provider URL; public settings and call history contain configuration, not credential values.
+
+### Server environment
 
 | Setting | Purpose |
 | --- | --- |
 | `ADMIN_PASSWORD` | Dashboard/API Bearer credential, held in browser memory after sign-in. |
 | `ENGINE_TOKEN` | Separate credential for bridge and metadata events. |
 | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | MySQL connection settings. |
-| `GEMINI_API_KEY` | Provider credential used on the server. |
-| `SUMMARY_MODEL` | Summary Live model; defaults to `gemini-3.8-live` and is configurable in Agent settings. |
+| `GEMINI_API_KEY` | Server-side Gemini credential. |
+| `GROQ_API_KEY` | Optional Groq credential; a protected per-profile override can be saved from Agent settings. |
+| `SUMMARY_MODEL` | Server-side summary preference/allowlist input. Agent settings stores an explicit summary model; the dashboard default is `gemini-3.8-live`. |
+| `GEMINI_LIVE_MODELS`, `GEMINI_SUMMARY_MODELS` | Optional server model allowlists, alongside supported-model discovery. |
+| `LOCAL_PYTHON` | Interpreter with the installed local speech runtime and model adapters. |
+| `LOCAL_STT_PATH`, `LOCAL_TTS_PATH`, `LOCAL_FLOW_DECODER_PATH` | Existing Indic speech assets and optional optimized TTS flow decoder. |
+| `LOCAL_LLM_URL`, `LOCAL_LLM_MODEL` | Self-hosted reasoning endpoint/model; the endpoint must be literal loopback HTTP. These are optional when using Groq/API reasoning. |
 | `DEFAULT_COUNTRY_CODE` | Conservative phone-number normalization; defaults to `91`. |
 | `AMI_USERNAME`, `AMI_PASSWORD`, `AMI_PORT` | Restricted local Asterisk management connection. |
 | `SILENCE_WARNING_SECONDS`, `SILENCE_HANGUP_SECONDS` | Optional silence warning/termination thresholds; disabled by default. |
 | `SILENCE_RMS_THRESHOLD` | Audio threshold used by optional silence detection. |
+| `AUDIOSOCKET_DTMF_VERIFIED` | Enables the optional pre-AI keypad consent setting only after keypad transport has been verified. |
 | `CALL_STUDIO_ENV_FILE` | Selects an alternate environment file, including local development. |
 
-The live bridge currently selects `gemini-3.8-live` in `live_gemini_studio.py`. Provider availability and quota must be verified in your own environment. A model change should be reviewed alongside its audio, transcription and tool-calling behavior.
+An existing installation may resolve speech paths from its private `models/manifest.json`; explicit environment values take precedence. Installation-specific manifests, model weights and credentials are excluded from the public repository. New installations can configure the environment paths above. The deployment helper preserves an existing private manifest and validates it when present.
+
+External LLM profiles require public HTTPS endpoints, verified TLS, validated/pinned address resolution and URL-bound credentials. Local inference uses the separate loopback adapter. Provider access, quota, installed speech assets and the behavior of each selected model must be checked in the deployment environment.
 
 ## Reusable call templates
 
@@ -332,6 +393,10 @@ The dashboard calls `/api/*` with its dashboard Bearer credential. Bridge and AG
 | `DELETE /api/calls/{id}` | Delete the application's call record and associated transcript. |
 | `GET /api/capabilities` | Available dashboard controls. |
 | `GET /api/gateway` | Sanitized endpoint connection state. |
+| `GET /api/engine` | Configured engine capabilities, model choices and credential-presence flags. |
+| `GET /api/engine/gemini-models`, `GET /api/engine/models/{profile_id}` | Discover supported models for the configured provider. |
+| `POST /api/engine/models`, `POST /api/engine/test` | Discover/test a draft provider or selected model. |
+| `POST /api/engine/credentials` | Save a write-only, URL-bound provider credential. |
 
 No database credentials, gateway contact addresses or AMI secrets are returned by the gateway-status endpoint. Review the request models in `backend/app.py` for payload constraints.
 
@@ -343,10 +408,11 @@ No database credentials, gateway contact addresses or AMI secrets are returned b
 
 The complete script runs:
 
-- Python API, identity normalization, bridge, AGI/AMI and deployment tests.
+- Python API, identity normalization, engine modes, provider restrictions, failover/context recovery, summaries, bridge, AGI/AMI and deployment tests.
+- Regression checks for single-use call registration, metric rendering, stream bounds, cancellation and private file creation.
 - Real MySQL lifecycle/migration checks against disposable databases on the isolated local instance.
 - JavaScript ordering, selection and transcript-scroll tests.
-- Chrome browser checks for navigation, forms, authentication, status transitions and responsive layouts from 320 to 1920 pixels.
+- Chromium browser checks for navigation, forms, engine settings, templates, authentication, status transitions and responsive layouts from 320 to 1920 pixels.
 
 Individual frontend checks:
 
@@ -424,7 +490,10 @@ Do not rerun the legacy `setup.sh` or `patch_bridge.py` over a working installat
 backend/                  FastAPI, database migration, identity and AMI operations
 web/out/                  Static dashboard, demo, shared state and self-hosted fonts
 asterisk/                 Metadata AGI and reviewed configuration templates
-live_gemini_studio.py      AudioSocket-to-Gemini Live bridge
+ai_engine/                Router, shared conversation state, Gemini and LLM-provider adapters
+ai_engine/local/          STT/TTS worker, VAD and self-hosted LLM client
+assets/announcements/     Local transition, consent and unavailable audio prompts
+live_gemini_studio.py      AudioSocket listener and hybrid call-session entry point
 bridge_hooks.py           Transcript/event delivery and call finalization
 bridge_control.py         Silence tracking and bounded audio-drain termination
 scripts/                  Local development, validation, packaging and deployment
@@ -446,11 +515,14 @@ deploy.example.json       Placeholder deployment target
 - Deleting a record does not remove previous exports, protected backups or data retained by an external provider.
 - The public repository was published from a sanitized snapshot. Private local history, real deployment targets, credentials and operational reports were excluded.
 
-Obtain appropriate caller consent. The assistant is instructed to disclose AI transcription and ask permission, but this is **not an enforced pre-provider consent gate**: audio may reach the provider before spoken consent. Review retention and access policies for your intended use.
+Obtain appropriate caller consent. By default, AI disclosure and spoken consent are prompt-driven, so audio may reach the selected provider before agreement. The optional local-announcement/keypad gate withholds provider audio until acceptance, and requires an independently verified AudioSocket DTMF path (`AUDIOSOCKET_DTMF_VERIFIED=1`). Keep it disabled until that transport is verified. Review retention and access policies for your intended use.
 
 ## Limitations
 
 - The current bridge supports one active call at a time.
+- Pipeline mode requires installed speech assets and a configured reasoning provider. The current local STT/TTS adapters are Hindi-focused; assistant language preferences do not install additional speech models.
+- Groq/compatible API reasoning uses an external service. Local-only reasoning requires an installed self-hosted LLM server; model weights are not bundled.
+- A provider change can affect voice, latency and answer quality; validate handover behavior for the selected profiles.
 - Caller identity depends on metadata supplied by the gateway and Asterisk; missing historical identity cannot be reconstructed.
 - Android contact lookup, human takeover and mid-call private coaching are not implemented.
 - Transcript retries use in-memory queues rather than a durable event spool. Interruptions can lose pending events.
@@ -466,7 +538,9 @@ Obtain appropriate caller consent. The assistant is instructed to disclose AI tr
 | Phone offline | Check the configured Asterisk endpoint, SIP contact/transport and gateway connectivity. The indicator does not establish a connection itself. |
 | Status unavailable | Check AMI credentials, loopback connectivity and backend availability. Failed checks intentionally clear stale online status. |
 | New Call is absent | Origination is not configured. Review capabilities and the approved AMI/dialplan setup. |
-| Summary fails | Check model access, quota and provider errors. Retry after temporary capacity failures; do not fabricate a summary. |
+| Summary fails | Check the saved summary policy, selected model, key, quota and configured LLM fallbacks. Pending summaries defer while a call is active. |
+| Speech fallback is unavailable | Verify speech interpreter/assets, provider URL/key/model, connection-test results and the call's engine failure category. |
+| Local-only mode is unavailable | Start the configured loopback LLM service with an installed model and verify local speech assets. |
 | Deployment refuses source drift | Compare the remote source with the reviewed baseline before preparing a replacement. Do not disable the guard. |
 | Local startup fails | Confirm Python 3.12, installed MySQL binaries and availability of the isolated local ports. |
 
@@ -475,10 +549,6 @@ Obtain appropriate caller consent. The assistant is instructed to disclose AI tr
 - [Local development](docs/DEVELOPMENT.md)
 - [Deployment and rollback](docs/DEPLOYMENT.md)
 - [Validation](docs/VALIDATION.md)
+- [Security fixes and regression checks](docs/SECURITY_FIXES.md)
 - [Interface design](docs/DESIGN.md)
 - [Self-hosted font license](web/out/fonts/OFL.txt)
-
-
-### Optional local speech configuration
-
-Installation-specific `models/manifest.json`, model weights and credentials are not published or included in public release archives. Existing installations retain their private audited manifest. New installations can configure `LOCAL_PYTHON`, `LOCAL_STT_PATH`, `LOCAL_TTS_PATH` and `LOCAL_FLOW_DECODER_PATH` as described in `.env.example`; local speech and a compatible reasoning provider must be available before enabling that pipeline. The deployment helper validates an existing private manifest when present and preserves it during source updates.

@@ -1,48 +1,66 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1080" viewBox="0 0 1000 1080" role="img" aria-labelledby="title description">
-<title id="title">AI Call Studio: hybrid architecture work in progress</title>
-<desc id="description">Work in progress, not yet available in the current release: an intelligent router would select Gemini 3.8 Live as the primary engine or a self-hosted local fallback using Indic Lekhan INT8 STT, a local conversational LLM and Indic Tiny TTS. Both paths feed a unified dashboard.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1340" viewBox="0 0 1000 1340" role="img" aria-labelledby="title description">
+<title id="title">AI Call Studio: implemented hybrid engine and fallback</title>
+<desc id="description">Implemented routing selects Gemini Live or a local speech pipeline. The pipeline uses Indic Lekhan INT8 STT, a configured reasoning profile such as Groq or another OpenAI-compatible HTTPS API, and Indic Tiny TTS. A self-hosted loopback LLM is optional. Shared call state survives provider changes; summary policy runs separately after the call.</desc>
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1 1 L8 5 L1 9" fill="none" stroke="#92a1af" stroke-width="1.5"/></marker></defs>
-<style>text{font-family:Arial,Helvetica,sans-serif;fill:#f0f4f8;text-anchor:middle}.muted{fill:#b8c3ce}.label{font-size:13px;font-weight:700;letter-spacing:1.3px}.primary{fill:#86dfc8}.planned{fill:#d1c3ee}.line{fill:none;stroke:#92a1af;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}</style>
-<rect width="1000" height="1080" rx="20" fill="#12171d"/>
+<style>text{font-family:Arial,Helvetica,sans-serif;fill:#f0f4f8;text-anchor:middle}.muted{fill:#b8c3ce}.label{font-size:13px;font-weight:700;letter-spacing:1.3px}.primary{fill:#86dfc8}.pipeline{fill:#d1c3ee}.line{fill:none;stroke:#92a1af;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}</style>
+<rect width="1000" height="1340" rx="20" fill="#12171d"/>
 
-<text x="500" y="52" font-size="30" font-weight="700" class="">Hybrid architecture — work in progress</text>
-<text x="500" y="84" font-size="18" font-weight="400" class="planned">Currently working on engine routing and local failover.</text>
+<text x="500" y="52" font-size="30" font-weight="700" class="">Hybrid engine and fallback flow</text>
+<text x="500" y="84" font-size="18" font-weight="400" class="muted">Implemented routing: native speech or local speech + selected reasoning provider</text>
 <rect x="32" y="118" width="936" height="94" rx="14" fill="#1b222b" stroke="#37434f"/>
 <text x="500" y="156" font-size="23" font-weight="600" class="">Incoming / Outgoing Cellular Call</text>
 <text x="500" y="187" font-size="20" font-weight="400" class="muted">Voice SIP Agent → Asterisk → AudioSocket</text>
 <path class="line" d="M500 223 L500 241" marker-end="url(#arrow)"/>
 <rect x="32" y="254" width="936" height="102" rx="14" fill="#1b222b" stroke="#37434f"/>
-<text x="500" y="294" font-size="24" font-weight="600" class="">Intelligent AI Engine Router</text>
-<text x="500" y="327" font-size="19" font-weight="400" class="muted">Health monitoring · Automatic failover · Conversation state</text>
+<text x="500" y="290" font-size="24" font-weight="600" class="">EngineRouter + shared conversation state</text>
+<text x="500" y="321" font-size="18" font-weight="400" class="muted">Auto: Gemini → fallback → optional secondary → controlled hangup</text>
+<text x="500" y="346" font-size="16" font-weight="400" class="pipeline">auto · gemini_only · pipeline_only · local_only</text>
 <path class="line" d="M500 367 V378 M260 378 H740"/>
 <path class="line" d="M260 378 L260 394" marker-end="url(#arrow)"/>
 <path class="line" d="M740 378 L740 394" marker-end="url(#arrow)"/>
-<rect x="32" y="408" width="456" height="420" rx="14" fill="#1b222b" stroke="#557e78"/>
-<text x="260" y="442" font-size="20" font-weight="400" class="label primary">PRIMARY ENGINE</text>
-<text x="260" y="483" font-size="28" font-weight="700" class="">Gemini 3.8 Live</text>
-<text x="260" y="515" font-size="19" font-weight="400" class="muted">Native speech-to-speech</text>
-<path d="M52 540 H468" stroke="#37434f"/>
-<text x="260" y="587" font-size="21" font-weight="400" class="">Audio input</text>
-<text x="260" y="664" font-size="21" font-weight="600" class="">Gemini Live API</text>
-<text x="260" y="741" font-size="21" font-weight="400" class="">Audio output</text>
-<path class="line" d="M260 604 L260 631" marker-end="url(#arrow)"/>
-<path class="line" d="M260 681 L260 708" marker-end="url(#arrow)"/>
-<text x="260" y="797" font-size="16" font-weight="400" class="muted">Existing engine</text>
-<rect x="512" y="408" width="456" height="420" rx="14" fill="#1b222b" stroke="#37434f"/>
-<text x="740" y="442" font-size="20" font-weight="400" class="label planned">LOCAL FALLBACK</text>
-<text x="740" y="483" font-size="28" font-weight="700" class="">Self-hosted AI</text>
-<text x="740" y="515" font-size="19" font-weight="400" class="muted">No external AI API required</text>
-<path d="M532 540 H948" stroke="#37434f"/>
-<text x="740" y="587" font-size="21" font-weight="600" class="">Indic Lekhan INT8 STT</text>
-<text x="740" y="664" font-size="21" font-weight="600" class="">Local conversational LLM</text>
-<text x="740" y="741" font-size="21" font-weight="600" class="">Indic Tiny TTS</text>
-<path class="line" d="M740 604 L740 631" marker-end="url(#arrow)"/>
-<path class="line" d="M740 681 L740 708" marker-end="url(#arrow)"/>
-<text x="740" y="797" font-size="16" font-weight="400" class="muted">Local inference · work in progress</text>
-<path class="line" d="M260 840 V854 H740 V840 M500 854 V866"/>
-<path class="line" d="M500 866 L500 878" marker-end="url(#arrow)"/>
-<rect x="32" y="892" width="936" height="108" rx="14" fill="#1b222b" stroke="#37434f"/>
-<text x="500" y="936" font-size="27" font-weight="700" class="">Unified AI Call Studio</text>
-<text x="500" y="972" font-size="20" font-weight="400" class="muted">Transcripts · Call history · Summaries · Call controls</text>
-<text x="500" y="1040" font-size="18" font-weight="400" class="planned">Not yet available in the current release.</text>
+<rect x="32" y="408" width="456" height="494" rx="14" fill="#1b222b" stroke="#557e78"/>
+<text x="260" y="442" font-size="20" font-weight="400" class="label primary">PRIMARY IN AUTO MODE</text>
+<text x="260" y="484" font-size="28" font-weight="700" class="">Gemini 3.8 Live</text>
+<text x="260" y="518" font-size="19" font-weight="400" class="muted">Native speech-to-speech</text>
+<rect x="62" y="546" width="396" height="76" rx="14" fill="#1b222b" stroke="#37434f"/>
+<text x="260" y="577" font-size="21" font-weight="600" class="">Telephone audio</text>
+<text x="260" y="605" font-size="17" font-weight="400" class="muted">Resampled realtime input</text>
+<rect x="62" y="660" width="396" height="76" rx="14" fill="#1b222b" stroke="#37434f"/>
+<text x="260" y="691" font-size="21" font-weight="600" class="">Gemini Live API</text>
+<text x="260" y="719" font-size="17" font-weight="400" class="muted">Native transcription + call tools</text>
+<rect x="62" y="774" width="396" height="76" rx="14" fill="#1b222b" stroke="#37434f"/>
+<text x="260" y="805" font-size="21" font-weight="600" class="">Assistant audio</text>
+<text x="260" y="833" font-size="17" font-weight="400" class="muted">Playback + delivery tracking</text>
+<path class="line" d="M260 632 L260 648" marker-end="url(#arrow)"/>
+<path class="line" d="M260 746 L260 762" marker-end="url(#arrow)"/>
+<text x="260" y="879" font-size="17" font-weight="400" class="muted">Same caller · original instructions</text>
+<rect x="512" y="408" width="456" height="494" rx="14" fill="#1b222b" stroke="#807194"/>
+<text x="740" y="442" font-size="20" font-weight="400" class="label pipeline">CONFIGURED SPEECH PIPELINE</text>
+<text x="740" y="484" font-size="24" font-weight="700" class="">Local STT → LLM → local TTS</text>
+<text x="740" y="518" font-size="17" font-weight="400" class="muted">Reasoning profile is selected in Agent settings</text>
+<rect x="542" y="546" width="396" height="76" rx="14" fill="#1b222b" stroke="#37434f"/>
+<text x="740" y="577" font-size="21" font-weight="600" class="">Indic Lekhan INT8</text>
+<text x="740" y="605" font-size="17" font-weight="400" class="muted">Local speech-to-text</text>
+<path class="line" d="M740 632 L740 648" marker-end="url(#arrow)"/>
+<rect x="542" y="660" width="396" height="94" rx="14" fill="#1b222b" stroke="#807194"/>
+<text x="740" y="690" font-size="21" font-weight="600" class="">Selected reasoning profile</text>
+<text x="740" y="718" font-size="18" font-weight="400" class="pipeline">Groq / compatible HTTPS LLM API</text>
+<text x="740" y="742" font-size="16" font-weight="400" class="muted">or a self-hosted loopback LLM</text>
+<path class="line" d="M740 764 L740 780" marker-end="url(#arrow)"/>
+<rect x="542" y="792" width="396" height="64" rx="14" fill="#1b222b" stroke="#37434f"/>
+<text x="740" y="820" font-size="21" font-weight="600" class="">Indic Tiny TTS</text>
+<text x="740" y="845" font-size="17" font-weight="400" class="muted">Local Hindi speech synthesis</text>
+<text x="740" y="879" font-size="16" font-weight="400" class="muted">First fallback → optional second profile</text>
+<path class="line" d="M260 914 V938 H740 V914"/>
+<path class="line" d="M500 938 L500 956" marker-end="url(#arrow)"/>
+<rect x="32" y="968" width="936" height="126" rx="14" fill="#1b222b" stroke="#37434f"/>
+<text x="500" y="1010" font-size="27" font-weight="700" class="">Unified AI Call Studio</text>
+<text x="500" y="1046" font-size="19" font-weight="400" class="muted">Provider history · transcript delivery · latency metrics · call controls</text>
+<text x="500" y="1076" font-size="17" font-weight="400" class="muted">Call UUID, instructions, consent and elapsed-time budget stay with the session.</text>
+<rect x="32" y="1120" width="936" height="122" rx="14" fill="#1b222b" stroke="#37434f"/>
+<text x="500" y="1160" font-size="24" font-weight="600" class="">Separate post-call summary policy</text>
+<text x="500" y="1195" font-size="20" font-weight="400" class="muted">Default Auto summary: Gemini → configured LLM profiles</text>
+<text x="500" y="1225" font-size="17" font-weight="400" class="muted">Call pipeline · local-only · disabled are also supported</text>
+<text x="500" y="1284" font-size="17" font-weight="400" class="pipeline">Groq / compatible API reasoning needs a configured model and key.</text>
+<text x="500" y="1314" font-size="16" font-weight="400" class="muted">Self-hosted mode needs a running local LLM; model installation is deployment-specific.</text>
 </svg>
